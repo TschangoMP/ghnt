@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="Compare monochrome icon">
+  <polygon points="14,9 26,9 26,22 16,22 6,18" fill="currentColor"/>
+  <polygon points="6,18 16,22 16,42 6,46" fill="currentColor" fill-opacity="0.86"/>
+  <polygon points="16,22 26,22 26,42 16,42" fill="currentColor" fill-opacity="0.72"/>
+  <polygon points="6,46 16,42 26,42 26,55 14,55" fill="currentColor" fill-opacity="0.52"/>
+  <polygon points="38,9 50,9 58,18 48,22 38,22" fill="currentColor" fill-opacity="0.72"/>
+  <polygon points="38,22 48,22 48,42 38,42" fill="currentColor" fill-opacity="0.52"/>
+  <polygon points="48,22 58,18 58,46 48,42" fill="currentColor" fill-opacity="0.42"/>
+  <polygon points="38,42 48,42 58,46 50,55 38,55" fill="currentColor" fill-opacity="0.32"/>
+  <polygon points="32,23 36,32 32,32" fill="currentColor"/>
+  <polygon points="32,23 32,32 28,32" fill="currentColor" fill-opacity="0.86"/>
+  <polygon points="28,32 32,32 32,41" fill="currentColor" fill-opacity="0.62"/>
+  <polygon points="32,32 36,32 32,41" fill="currentColor" fill-opacity="0.42"/>
+</svg>

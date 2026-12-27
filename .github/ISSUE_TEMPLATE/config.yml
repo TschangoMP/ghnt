@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a Security Vulnerability (Private)
+    url: https://github.com/TschangoMP/ghnt/security/advisories/new
+    about: Please report security issues privately via GitHub Private Vulnerability Reporting.
+  - name: Questions, Setups & Benchmarks (Discussions)
+    url: https://github.com/TschangoMP/ghnt/discussions
+    about: Ask questions, share local benchmark tables, or discuss hardware setups.

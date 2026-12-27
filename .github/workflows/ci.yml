@@ -1,0 +1,139 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ci:
+    name: Build & Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Clean rebuild & test Svelte 5 + uPlot web UI (ignore lifecycle scripts)
+        run: |
+          set -euo pipefail
+          rm -rf crates/ghnt/web-dist
+          cd web
+          npm ci --ignore-scripts
+          npm rebuild esbuild
+          npm test
+          npm run build
+
+      - name: Verify committed crates/ghnt/web-dist has zero drift and zero stray files
+        run: |
+          set -euo pipefail
+          if [ -n "$(git status --porcelain crates/ghnt/web-dist)" ]; then
+            echo "ERROR: crates/ghnt/web-dist/ is out of date or contains stray files. Run 'cd web && npm run build' and commit updated assets."
+            git status --short crates/ghnt/web-dist
+            exit 1
+          fi
+          git diff --exit-code -- crates/ghnt/web-dist
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: Check Rust formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run Rust unit & integration tests
+        run: cargo test --workspace --locked
+
+      - name: Run Clippy (deny warnings)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Verify cargo package includes embedded web-dist assets
+        run: |
+          set -euo pipefail
+          cargo package --list --allow-dirty -p ghnt | grep -q '^web-dist/live/index.html$'
+          cargo package --list --allow-dirty -p ghnt | grep -q '^web-dist/export/index.html$'
+
+      - name: Build release binary
+        run: cargo build --release --workspace --locked
+
+      - name: Smoke check binary
+        run: |
+          set -euo pipefail
+          ./target/release/ghnt --version
+          ./target/release/ghnt service print --target systemd --bin /usr/local/bin/ghnt > /dev/null
+          ./target/release/ghnt service print --target launchd --bin /usr/local/bin/ghnt > /dev/null
+          ./target/release/ghnt export --demo --out /tmp/ghnt-ci-demo.html
+          test -s /tmp/ghnt-ci-demo.html
+
+      - name: Lint release scripts
+        run: |
+          set -euo pipefail
+          sh -n scripts/install.sh scripts/render-homebrew-formula.sh
+          shellcheck -s sh scripts/install.sh scripts/render-homebrew-formula.sh
+
+  cargo-deny:
+    name: Rust Supply-Chain Audit (cargo-deny)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
+        with:
+          arguments: --all-features
+
+  zizmor:
+    name: Workflow Security Audit (zizmor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          inputs: .github/workflows
+          advanced-security: false
+          annotations: true
+          online-audits: false
+          persona: regular
+
+  dependency-review:
+    name: PR Dependency Review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48 # v4
+        with:
+          fail-on-severity: moderate
+          deny-licenses: GPL-2.0-only, GPL-3.0-only, AGPL-3.0-only, SSPL-1.0

@@ -1,0 +1,52 @@
+# cargo-deny v2 configuration — blocks RustSec advisories, yanked crates,
+# unknown git/alt registries, wildcard specs, and incompatible licenses on every PR.
+
+[graph]
+targets = [
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-pc-windows-msvc",
+]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+unmaintained = "workspace"
+ignore = [
+  { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained notice (non-CVE); tracked for future jiff migration" },
+  { id = "RUSTSEC-2026-0555", reason = "chrono-tz unmaintained notice (non-CVE); tracked for future jiff migration" },
+]
+
+[licenses]
+version = 2
+confidence-threshold = 0.8
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-3-Clause",
+  "ISC",
+  "Unicode-3.0",
+  "CDLA-Permissive-2.0",
+  "Zlib",
+  "BSL-1.0",
+]
+exceptions = [
+  { allow = ["Apache-2.0", "ISC", "OpenSSL"], crate = "ring" },
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "all"
+workspace-default-features = "allow"
+external-default-features = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

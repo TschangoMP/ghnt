@@ -1,0 +1,161 @@
+# Example GHNT configuration (~/.config/ghnt/ghnt.toml)
+# Copy to ~/.config/ghnt/ghnt.toml or pass via: ghnt serve --config ghnt.toml
+
+[server]
+host = "127.0.0.1"
+port = 8963
+poll_interval = 1.0
+max_sse_clients = 64
+auto_discover = true
+# Scan installed coding-agent logs (Claude Code, OpenCode, Codex CLI, Mistral Vibe) on startup
+scan_agents = false
+# Auto-pruning retention window for `ghnt db compact` (0 = keep forever; rollups_hour always kept)
+retention_days = 0
+# Leave empty to use $XDG_STATE_HOME/ghnt/ghnt.db (~/.local/state/ghnt/ghnt.db)
+db_path = ""
+
+[display]
+# "auto" detects your system/browser timezone automatically; or override with an IANA zone like "UTC"
+timezone = "auto"
+currency = "USD"
+currency_symbol = "$"
+fx_per_usd = 1.0
+interactive_clients = [
+  "opencode",
+  "hermes",
+  "vibe",
+  "claude",
+  "codex",
+  "cursor",
+  "cline",
+  "aider",
+  "tau",
+]
+# Optional directory of local SVG/PNG/WebP icon overrides (default: ~/.config/ghnt/icons)
+icons_dir = ""
+
+[cost]
+pricing_snapshot = "2026-04-01-bundled"
+# Optional path to synced pricing catalog from `ghnt prices sync` (default: ~/.config/ghnt/prices.json)
+prices_file = ""
+# Optional: load an external legacy TOML cost model file
+cost_model_path = ""
+
+# Optional reference cloud prices (USD per 1M tokens) to estimate local savings
+[cost.models."qwen3-32b"]
+reference = "qwen/qwen3-32b"
+usd_input_per_1m = 0.10
+usd_cached_input_per_1m = 0.025
+usd_output_per_1m = 0.30
+
+[proxy]
+# Enable a transparent OpenAI-compatible pass-through proxy to log any engine
+# with exact TTFT, TTFA (first answer token), decode speed, and token counts.
+enabled = false
+host = "127.0.0.1"
+port = 8964
+upstream = "http://127.0.0.1:11434"
+default_client = "proxy"
+upstream_api_key_env = ""
+timeout_s = 300.0
+
+# Optional hybrid multi-upstream routing on the same proxy port (local + cloud):
+# [[proxy.routes]]
+# name = "local"
+# upstream = "http://127.0.0.1:8081"
+# engine = "basalt"
+# models = ["local/*", "mistral-*", "qwen*"]
+# strip_prefix = "local/"
+# default = true
+#
+# [[proxy.routes]]
+# name = "anthropic"
+# upstream = "https://api.anthropic.com"
+# engine = "anthropic"
+# models = ["claude-*", "anthropic/*"]
+# paths = ["/v1/messages"]
+# strip_prefix = "anthropic/"
+# api_key_env = "ANTHROPIC_API_KEY"
+# api_key_header = "x-api-key"
+#
+# [[proxy.routes]]
+# name = "openrouter"
+# upstream = "https://openrouter.ai/api"
+# engine = "openrouter"
+# models = ["openrouter/*"]
+# strip_prefix = "openrouter/"
+# api_key_env = "OPENROUTER_API_KEY"
+
+[otlp]
+# Lightweight OTLP/HTTP GenAI receiver at POST /v1/traces and POST /v1/logs
+# Supports JSON + Protobuf + gzip (metadata only; prompt/output text is never stored).
+enabled = true
+# Keep OTLP ingest restricted to loopback binds unless explicitly opted in
+allow_lan = false
+# Maximum compressed & decompressed payload size in bytes (64 KiB..=16 MiB)
+max_body_bytes = 4194304
+
+[auth]
+# Optional LAN / homelab authentication (secrets are always read from env or chmod-600 file).
+# Automatically enabled if GHNT_AUTH_TOKEN, GHNT_AUTH_TOKEN_FILE, or GHNT_BASIC_AUTH is set.
+bearer_token_env = ""
+bearer_token_file = ""
+basic_auth_env = ""
+# Require auth on the embedded proxy port whenever dashboard auth is enabled
+protect_proxy = true
+# Allow unauthenticated GET /health returning minimal {"ok": true} for uptime monitors
+public_health = false
+
+[hardware]
+enabled = true
+nvidia_smi = true
+host_proc = true
+
+[bench]
+# Allow triggering synthetic benchmarks from the web UI (default: true on loopback binds)
+allow_http_trigger = true
+# Keep benchmark triggering disabled on non-loopback LAN binds unless explicitly opted in
+allow_lan_bench = false
+# Set true to disable all benchmark mutations (run/cancel/delete) over HTTP
+read_only = false
+# Hard safety cap on a single benchmark run (seconds)
+max_run_duration_s = 900
+# Optional extra non-loopback engine base URLs allowed for benchmarking
+# allowed_targets = ["http://192.168.1.50:8081"]
+
+[mcp]
+# Expose Streamable HTTP MCP endpoint at POST /mcp during `ghnt serve` (loopback-only by default)
+enabled = true
+# Opt-in: allow MCP clients to trigger/cancel benchmarks and capture sessions (read-only by default)
+allow_bench = false
+# Keep POST /mcp restricted to loopback binds unless explicitly opted in
+allow_lan = false
+
+# Optional read-only JSONL log tailers (never locks or modifies upstream logs)
+# [[sources]]
+# name = "server"
+# kind = "jsonl"
+# path = "/path/to/logs/requests.jsonl"
+# format = "auto"
+
+# Optional live runtime probes (shows loaded model, slots, KV usage, throughput)
+# [[runtimes]]
+# kind = "ollama"
+# name = "ollama"
+# url = "http://127.0.0.1:11434"
+
+# [[runtimes]]
+# kind = "llamacpp"
+# name = "llama.cpp"
+# url = "http://127.0.0.1:8080"
+# probe_slots = false
+
+# [[runtimes]]
+# kind = "vllm"
+# name = "vllm"
+# url = "http://127.0.0.1:8000"
+
+# [[runtimes]]
+# kind = "basalt"
+# name = "strata"
+# url = "http://127.0.0.1:8081"

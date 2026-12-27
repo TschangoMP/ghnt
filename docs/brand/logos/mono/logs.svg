@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="Logs monochrome icon">
+  <polygon points="10,10 58,10 54,15.5 6,15.5" fill="currentColor"/>
+  <polygon points="6,15.5 54,15.5 50,21 6,21" fill="currentColor" fill-opacity="0.62"/>
+  <polygon points="10,27 46,27 42,32.5 6,32.5" fill="currentColor" fill-opacity="0.86"/>
+  <polygon points="6,32.5 42,32.5 38,38 6,38" fill="currentColor" fill-opacity="0.52"/>
+  <polygon points="10,44 32,44 28,49.5 6,49.5" fill="currentColor" fill-opacity="0.72"/>
+  <polygon points="6,49.5 28,49.5 24,55 6,55" fill="currentColor" fill-opacity="0.42"/>
+  <polygon points="48,42 56,49.5 48,49.5" fill="currentColor"/>
+  <polygon points="48,42 48,49.5 40,49.5" fill="currentColor" fill-opacity="0.86"/>
+  <polygon points="40,49.5 48,49.5 48,57" fill="currentColor" fill-opacity="0.52"/>
+  <polygon points="48,49.5 56,49.5 48,57" fill="currentColor" fill-opacity="0.32"/>
+</svg>

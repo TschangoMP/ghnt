@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+/dist/
+build/
+target/
+web/node_modules/
+*.db
+*.db-wal
+*.db-shm
+ghnt-report.html
+report.html

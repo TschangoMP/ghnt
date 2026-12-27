@@ -1,0 +1,22 @@
+[workspace]
+members = ["crates/ghnt"]
+resolver = "2"
+
+[workspace.package]
+version = "0.3.0"
+edition = "2021"
+license = "MIT"
+authors = ["GHNT Contributors"]
+repository = "https://github.com/TschangoMP/ghnt"
+homepage = "https://github.com/TschangoMP/ghnt"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+opt-level = "s"
+
+# The profile that 'dist' (cargo-dist) builds with
+[profile.dist]
+inherits = "release"
+lto = "thin"

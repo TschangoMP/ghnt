@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="GHNT icon">
+  <polygon points="32,6 32,19 19,32 6,32" fill="#c4e8ff"/>
+  <polygon points="32,6 58,32 45,32 32,19" fill="#63bfff"/>
+  <polygon points="6,32 19,32 32,45 32,58" fill="#1c7ae4"/>
+  <polygon points="58,32 32,58 32,45 45,32" fill="#0f3f92"/>
+  <polygon points="32,19 45,32 19,32" fill="#9ed7ff"/>
+  <polygon points="19,32 45,32 32,45" fill="#389eff"/>
+</svg>

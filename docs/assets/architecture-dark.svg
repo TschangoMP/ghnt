@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 420" fill="none" role="img" aria-label="GHNT single-binary architecture diagram (dark theme)">
+  <rect width="1120" height="420" rx="16" fill="#0b1018"/>
+  <rect x="1" y="1" width="1118" height="418" rx="15" stroke="#243347" stroke-width="1.5"/>
+
+  <text x="36" y="42" fill="#eef6ff" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="18" font-weight="700" letter-spacing="0.4">GHNT Architecture</text>
+  <text x="206" y="42" fill="#89a6c4" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="13">Single Rust binary, bundled SQLite WAL, metadata only (no prompts stored)</text>
+
+  <!-- Column 1: Inputs -->
+  <rect x="32" y="68" width="318" height="320" rx="12" fill="#101824" stroke="#243347" stroke-width="1.2"/>
+  <text x="50" y="96" fill="#63bfff" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="700" letter-spacing="0.8">INGEST &amp; LIVE PROBES</text>
+
+  <rect x="48" y="112" width="286" height="58" rx="8" fill="#152132" stroke="#2a3e58"/>
+  <text x="62" y="135" fill="#eef6ff" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="600">Hybrid Multi-Upstream Proxy</text>
+  <text x="62" y="154" fill="#9db6d0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">:8964/v1 · local + cloud · TTFT &amp; TTFA</text>
+
+  <rect x="48" y="180" width="286" height="58" rx="8" fill="#152132" stroke="#2a3e58"/>
+  <text x="62" y="203" fill="#eef6ff" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="600">OTLP/HTTP GenAI Receiver</text>
+  <text x="62" y="222" fill="#9db6d0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">/v1/{traces,logs} · JSON + Protobuf</text>
+
+  <rect x="48" y="248" width="286" height="58" rx="8" fill="#152132" stroke="#2a3e58"/>
+  <text x="62" y="271" fill="#eef6ff" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="600">Read-Only Agent &amp; JSONL Scanners</text>
+  <text x="62" y="290" fill="#9db6d0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Claude · OpenCode · Codex · Vibe</text>
+
+  <rect x="48" y="316" width="286" height="58" rx="8" fill="#152132" stroke="#2a3e58"/>
+  <text x="62" y="339" fill="#eef6ff" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="600">Multi-GPU &amp; Engine Auto-Probes</text>
+  <text x="62" y="358" fill="#9db6d0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">NVML · amdgpu · Apple · Ollama/vLLM/llama</text>
+
+  <!-- Arrows 1 -> 2 -->
+  <line x1="350" y1="228" x2="394" y2="228" stroke="#389eff" stroke-width="2"/>
+  <polygon points="392,222 404,228 392,234" fill="#389eff"/>
+
+  <!-- Column 2: Core -->
+  <rect x="404" y="68" width="312" height="320" rx="12" fill="#0f1b2d" stroke="#389eff" stroke-width="1.5"/>
+  <text x="422" y="96" fill="#9ed7ff" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="700" letter-spacing="0.8">SINGLE RUST BINARY (ghnt)</text>
+
+  <rect x="420" y="112" width="280" height="72" rx="8" fill="#15263d" stroke="#2e4f76"/>
+  <text x="434" y="135" fill="#eef6ff" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="600">Bundled SQLite WAL Store</text>
+  <text x="434" y="154" fill="#9db6d0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">requests · rollups_hour · hw_samples</text>
+  <text x="434" y="170" fill="#9db6d0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">bench_runs · bench_points · cursors</text>
+
+  <rect x="420" y="196" width="280" height="58" rx="8" fill="#15263d" stroke="#2e4f76"/>
+  <text x="434" y="219" fill="#eef6ff" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="600">Lock-Free Live Bus &amp; HTTP/SSE</text>
+  <text x="434" y="238" fill="#9db6d0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">axum + watch/broadcast + gzip + CSP</text>
+
+  <rect x="420" y="266" width="280" height="50" rx="8" fill="#15263d" stroke="#2e4f76"/>
+  <text x="434" y="288" fill="#eef6ff" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="600">Benchmark Runner &amp; Pricing</text>
+  <text x="434" y="305" fill="#9db6d0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">4 suites · MD/PNG cards · models.dev</text>
+
+  <rect x="420" y="328" width="280" height="46" rx="8" fill="#132236" stroke="#1c7ae4"/>
+  <text x="434" y="348" fill="#9ed7ff" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="600">Privacy &amp; LAN Hardening</text>
+  <text x="434" y="364" fill="#9db6d0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Zero prompts · Bearer/Basic · Loopback</text>
+
+  <!-- Arrows 2 -> 3 -->
+  <line x1="716" y1="228" x2="760" y2="228" stroke="#389eff" stroke-width="2"/>
+  <polygon points="758,222 770,228 758,234" fill="#389eff"/>
+
+  <!-- Column 3: Surfaces -->
+  <rect x="770" y="68" width="318" height="320" rx="12" fill="#101824" stroke="#243347" stroke-width="1.2"/>
+  <text x="788" y="96" fill="#63bfff" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="700" letter-spacing="0.8">SURFACES &amp; INTEGRATIONS</text>
+
+  <rect x="786" y="112" width="286" height="58" rx="8" fill="#152132" stroke="#2a3e58"/>
+  <text x="800" y="135" fill="#eef6ff" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="600">Embedded Svelte 5 + uPlot UI</text>
+  <text x="800" y="154" fill="#9db6d0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">8 views · :8963 · dark &amp; light mode</text>
+
+  <rect x="786" y="180" width="286" height="58" rx="8" fill="#152132" stroke="#2a3e58"/>
+  <text x="800" y="203" fill="#eef6ff" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="600">Terminal TUI &amp; Statusline</text>
+  <text x="800" y="222" fill="#9db6d0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">ghnt top · ghnt stats · ghnt statusline</text>
+
+  <rect x="786" y="248" width="286" height="58" rx="8" fill="#152132" stroke="#2a3e58"/>
+  <text x="800" y="271" fill="#eef6ff" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="600">MCP Server (stdio + /mcp)</text>
+  <text x="800" y="290" fill="#9db6d0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">8 tools · 4 resources · 4 prompts</text>
+
+  <rect x="786" y="316" width="286" height="58" rx="8" fill="#152132" stroke="#2a3e58"/>
+  <text x="800" y="339" fill="#eef6ff" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="600">Offline HTML Export</text>
+  <text x="800" y="358" fill="#9db6d0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">ghnt export (single file:// HTML)</text>
+</svg>

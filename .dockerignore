@@ -1,0 +1,12 @@
+.git
+.github
+.venv
+.pytest_cache
+.ruff_cache
+target
+web/node_modules
+crates/ghnt/web-dist
+*.db
+*.db-wal
+*.db-shm
+ghnt-report.html

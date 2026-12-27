@@ -1,0 +1,444 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Dry-run version label (does not publish release unless run on a tag)"
+        required: false
+        default: "v0.3.0-dryrun"
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-web:
+    name: Build Web Assets
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Clean rebuild & test Svelte 5 + uPlot web UI
+        run: |
+          set -euo pipefail
+          rm -rf crates/ghnt/web-dist
+          cd web
+          npm ci --ignore-scripts
+          npm rebuild esbuild
+          npm test
+          npm run build
+
+      - name: Verify committed crates/ghnt/web-dist matches clean build
+        run: |
+          set -euo pipefail
+          if [ -n "$(git status --porcelain crates/ghnt/web-dist)" ]; then
+            echo "ERROR: crates/ghnt/web-dist/ has drift vs web/src/."
+            git status --short crates/ghnt/web-dist
+            exit 1
+          fi
+          git diff --exit-code -- crates/ghnt/web-dist
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: web-dist
+          path: crates/ghnt/web-dist
+          retention-days: 1
+
+  verify:
+    name: Verify Rust & Security
+    needs: build-web
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Replace web-dist with freshly built CI artifact
+        run: rm -rf crates/ghnt/web-dist
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: web-dist
+          path: crates/ghnt/web-dist
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Format, Clippy, and unit tests
+        run: |
+          set -euo pipefail
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
+
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
+        with:
+          arguments: --all-features
+
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          inputs: .github/workflows
+          advanced-security: false
+          annotations: true
+          online-audits: false
+          persona: regular
+
+      - name: Lint installer scripts
+        run: |
+          set -euo pipefail
+          sh -n scripts/install.sh scripts/render-homebrew-formula.sh
+          shellcheck -s sh scripts/install.sh scripts/render-homebrew-formula.sh
+
+  build-binaries:
+    name: Build Binary (${{ matrix.target }})
+    needs: [build-web, verify]
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            zig_target: x86_64-unknown-linux-gnu.2.28
+            use_zigbuild: true
+            archive: tar.xz
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            zig_target: aarch64-unknown-linux-gnu.2.28
+            use_zigbuild: true
+            archive: tar.xz
+          - os: macos-14
+            target: aarch64-apple-darwin
+            use_zigbuild: false
+            archive: tar.xz
+          - os: macos-14
+            target: x86_64-apple-darwin
+            use_zigbuild: false
+            archive: tar.xz
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            use_zigbuild: false
+            archive: zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Clear git web-dist before injecting clean build artifact
+        shell: bash
+        run: rm -rf crates/ghnt/web-dist
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: web-dist
+          path: crates/ghnt/web-dist
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install Zig (glibc 2.28 preserving NVML dlopen)
+        if: matrix.use_zigbuild
+        uses: goto-bus-stop/setup-zig@abea47f85e598557f500fa1fd2ab7464fcb39406 # v2
+        with:
+          version: 0.13.0
+
+      - name: Install pinned cargo-zigbuild
+        if: matrix.use_zigbuild
+        run: cargo install --locked cargo-zigbuild --version 0.25.1
+
+      - name: Build Linux glibc 2.28 binary via cargo-zigbuild
+        if: matrix.use_zigbuild
+        env:
+          ZIG_TARGET: ${{ matrix.zig_target }}
+        run: cargo zigbuild --profile dist --locked --target "${ZIG_TARGET}"
+
+      - name: Build native / macOS / Windows binary
+        if: "!matrix.use_zigbuild"
+        env:
+          BUILD_TARGET: ${{ matrix.target }}
+        run: cargo build --profile dist --locked --target "${BUILD_TARGET}"
+
+      - name: Package Unix archive (.tar.xz)
+        if: matrix.archive == 'tar.xz'
+        shell: bash
+        env:
+          BUILD_TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          STAGE="dist-stage/ghnt-${BUILD_TARGET}"
+          mkdir -p "$STAGE" dist-out
+          cp "target/${BUILD_TARGET}/dist/ghnt" "$STAGE/ghnt"
+          chmod 755 "$STAGE/ghnt"
+          cp README.md LICENSE THIRD_PARTY_NOTICES.md "$STAGE/"
+          tar -cJf "dist-out/ghnt-${BUILD_TARGET}.tar.xz" -C dist-stage "ghnt-${BUILD_TARGET}"
+
+      - name: Package Windows archive (.zip)
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        env:
+          BUILD_TARGET: ${{ matrix.target }}
+        run: |
+          $stage = "dist-stage/ghnt-$env:BUILD_TARGET"
+          New-Item -ItemType Directory -Force -Path $stage, dist-out | Out-Null
+          Copy-Item "target/$env:BUILD_TARGET/dist/ghnt.exe" "$stage/ghnt.exe"
+          Copy-Item README.md, LICENSE, THIRD_PARTY_NOTICES.md $stage
+          Compress-Archive -Path $stage -DestinationPath "dist-out/ghnt-$env:BUILD_TARGET.zip" -Force
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: binary-${{ matrix.target }}
+          path: dist-out/*
+
+  build-wheels:
+    name: Build Wheel (${{ matrix.os }}-${{ matrix.target }})
+    needs: [build-web, verify]
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64
+            manylinux: "2_28"
+          - os: ubuntu-latest
+            target: aarch64
+            manylinux: "2_28"
+          - os: macos-14
+            target: aarch64-apple-darwin
+            manylinux: ""
+          - os: macos-14
+            target: x86_64-apple-darwin
+            manylinux: ""
+          - os: windows-latest
+            target: x64
+            manylinux: ""
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Clear git web-dist before injecting clean build artifact
+        shell: bash
+        run: rm -rf crates/ghnt/web-dist
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: web-dist
+          path: crates/ghnt/web-dist
+
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
+        with:
+          target: ${{ matrix.target }}
+          args: --release --out dist
+          manylinux: ${{ matrix.manylinux }}
+          maturin-version: 1.17.1
+          sccache: "false"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: wheels-${{ matrix.os }}-${{ matrix.target }}
+          path: dist
+
+  build-sdist:
+    name: Build Source Dist
+    needs: [build-web, verify]
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Clear git web-dist before injecting clean build artifact
+        run: rm -rf crates/ghnt/web-dist
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: web-dist
+          path: crates/ghnt/web-dist
+
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
+        with:
+          command: sdist
+          args: --out dist
+          maturin-version: 1.17.1
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: wheels-sdist
+          path: dist
+
+  publish-github-release:
+    name: Publish GitHub Release
+    needs: [build-binaries, build-wheels, build-sdist]
+    timeout-minutes: 15
+    permissions:
+      contents: write # create GitHub Release and upload archives
+      id-token: write # sign SLSA provenance via Sigstore OIDC
+      attestations: write # attach build provenance attestations
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: binary-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt, install.sh, and Homebrew formula
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="${INPUT_TAG:-v0.3.0-dryrun}"
+          fi
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.]+)?$'; then
+            echo "ERROR: invalid release tag: $TAG" >&2
+            exit 1
+          fi
+          (cd release-assets && sha256sum ghnt-*.tar.xz ghnt-*.zip > SHA256SUMS.txt)
+          cp scripts/install.sh release-assets/install.sh
+          sh scripts/render-homebrew-formula.sh "$TAG" release-assets/SHA256SUMS.txt "${GITHUB_REPOSITORY}" > release-assets/ghnt.rb
+          ls -lh release-assets
+
+      - name: Generate SLSA Build Provenance attestations
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: |
+            release-assets/ghnt-*.tar.xz
+            release-assets/ghnt-*.zip
+            release-assets/SHA256SUMS.txt
+            release-assets/install.sh
+            release-assets/ghnt.rb
+
+      - name: Publish GitHub Release (Immutable Releases safe via built-in gh CLI)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          gh release create "${TAG}" \
+            --draft \
+            --generate-notes \
+            --title "${TAG}" \
+            release-assets/ghnt-*.tar.xz \
+            release-assets/ghnt-*.zip \
+            release-assets/SHA256SUMS.txt \
+            release-assets/install.sh \
+            release-assets/ghnt.rb
+          gh release edit "${TAG}" --draft=false
+
+  publish-pypi:
+    name: Publish PyPI Wheels
+    needs: publish-github-release
+    if: startsWith(github.ref, 'refs/tags/v') && vars.PUBLISH_PYPI == 'true'
+    environment: pypi
+    timeout-minutes: 10
+    permissions:
+      id-token: write # PyPI Trusted Publishing OIDC token
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: wheels-*
+          path: wheelhouse
+          merge-multiple: true
+
+      - name: Publish binary wheels to PyPI (Trusted Publishing)
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+        with:
+          packages-dir: wheelhouse
+
+  publish-container:
+    name: Publish GHCR Container
+    needs: [build-web, verify]
+    if: startsWith(github.ref, 'refs/tags/v')
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # push multi-arch OCI image to GHCR
+      id-token: write # sign container provenance via Sigstore OIDC
+      attestations: write # attach container build provenance
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest
+
+      - id: push
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: mode=max
+          sbom: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+      - id: img
+        run: |
+          set -euo pipefail
+          echo "name=ghcr.io/$(printf '%s' "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')" >> "${GITHUB_OUTPUT}"
+
+      - name: Attest container image provenance
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-name: ${{ steps.img.outputs.name }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true

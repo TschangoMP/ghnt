@@ -1,0 +1,2079 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      var s = localStorage.getItem("ghnt-color-scheme");
+      if (s === "light" || s === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = s;
+      }
+    } catch (e) {}
+  </script>
+  <title>GHNT Brand System</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgZmlsbD0ibm9uZSIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJHSE5UIGZhdmljb24iPgogIDxyZWN0IHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgcng9IjE0IiBmaWxsPSIjMGIxMDE4Ii8+CiAgPHBvbHlnb24gcG9pbnRzPSIyMS42OCw3LjA2IDQyLjMyLDcuMDYgNDEuMDMsMTAuMDcgMjIuOTcsMTAuMDcgMTAuMDcsMjIuOTcgMTAuMDcsNDEuMDMgNy4wNiw0Mi4zMiA3LjA2LDIxLjY4IiBmaWxsPSIjOWVkN2ZmIi8+CiAgPHBvbHlnb24gcG9pbnRzPSI0Mi4zMiw3LjA2IDU2Ljk0LDIxLjY4IDUzLjkzLDIyLjk3IDQxLjAzLDEwLjA3IiBmaWxsPSIjNjNiZmZmIi8+CiAgPHBvbHlnb24gcG9pbnRzPSI1Ni45NCwyMS42OCA1Ni45NCw0Mi4zMiA0Mi4zMiw1Ni45NCAyMS42OCw1Ni45NCAyMi45Nyw1My45MyA0MS4wMyw1My45MyA1My45Myw0MS4wMyA1My45MywyMi45NyIgZmlsbD0iIzBmM2Y5MiIvPgogIDxwb2x5Z29uIHBvaW50cz0iNy4wNiw0Mi4zMiAyMS42OCw1Ni45NCAyMi45Nyw1My45MyAxMC4wNyw0MS4wMyIgZmlsbD0iIzFjN2FlNCIvPgogIDxwb2x5Z29uIHBvaW50cz0iMjIuOTcsMTAuMDcgNDEuMDMsMTAuMDcgNTMuOTMsMjIuOTcgMTAuMDcsNDEuMDMgMTAuMDcsMjIuOTciIGZpbGw9IiMxMzIzM2UiLz4KICA8cG9seWdvbiBwb2ludHM9IjUzLjkzLDIyLjk3IDUzLjkzLDQxLjAzIDQxLjAzLDUzLjkzIDIyLjk3LDUzLjkzIDEwLjA3LDQxLjAzIiBmaWxsPSIjMGMxNzJiIi8+CiAgPHBvbHlnb24gcG9pbnRzPSIzMiwxNy4yNCAzMiwyNC42MiAyNC42MiwzMiAxNy4yNCwzMiIgZmlsbD0iI2RmZjNmZiIvPgogIDxwb2x5Z29uIHBvaW50cz0iMzIsMTcuMjQgNDYuNzYsMzIgMzkuMzgsMzIgMzIsMjQuNjIiIGZpbGw9IiM2M2JmZmYiLz4KICA8cG9seWdvbiBwb2ludHM9IjE3LjI0LDMyIDI0LjYyLDMyIDMyLDM5LjM4IDMyLDQ2Ljc2IiBmaWxsPSIjMWM3YWU0Ii8+CiAgPHBvbHlnb24gcG9pbnRzPSI0Ni43NiwzMiAzMiw0Ni43NiAzMiwzOS4zOCAzOS4zOCwzMiIgZmlsbD0iIzBmM2Y5MiIvPgogIDxwb2x5Z29uIHBvaW50cz0iMzIsMjQuNjIgMzkuMzgsMzIgMjQuNjIsMzIiIGZpbGw9IiM5ZWQ3ZmYiLz4KICA8cG9seWdvbiBwb2ludHM9IjI0LjYyLDMyIDM5LjM4LDMyIDMyLDM5LjM4IiBmaWxsPSIjMzg5ZWZmIi8+Cjwvc3ZnPgo=" />
+  <style>
+    @font-face {
+      font-family: "GHNT Display";
+      src: url("data:font/woff2;base64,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") format("woff2");
+      font-weight: 500;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "GHNT Display";
+      src: url("data:font/woff2;base64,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") format("woff2");
+      font-weight: 700;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    :root {
+      color-scheme: light dark;
+      --ghnt-bg: #eef4fb;
+      --ghnt-surface: #ffffff;
+      --ghnt-surface-2: #e7eff8;
+      --bg: #eef4fb;
+      --surface: #ffffff;
+      --surface-2: #e7eff8;
+      --surface-hover: #dbe7f5;
+      --active-bg: #dceafa;
+      --border: #cddae9;
+      --border-ctrl: #7088a6;
+      --border-soft: #dde7f3;
+      --fg: #0c1726;
+      --fg-2: #283b54;
+      --muted: #4b607a;
+      --accent: #135cc4;
+      --accent-soft: color-mix(in oklab, #135cc4 11%, transparent);
+      --accent-fg: #ffffff;
+      --ok: #0c7752;
+      --warn: #8f5500;
+      --err: #c42830;
+      --err-bg: #fce4e6;
+      --cache: #0c6f78;
+      --font-display: "GHNT Display", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --radius-sm: 5px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+    }
+
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) {
+      color-scheme: dark;
+      --ghnt-bg: #080d16;
+      --ghnt-surface: #111824;
+      --ghnt-surface-2: #172132;
+      --bg: #080d16;
+      --surface: #111824;
+      --surface-2: #172132;
+      --surface-hover: #1e2b40;
+      --active-bg: #17273f;
+      --border: #243347;
+      --border-ctrl: #536e8f;
+      --border-soft: #1a2638;
+      --fg: #eef6ff;
+      --fg-2: #bad0e8;
+      --muted: #829bb8;
+      --accent: #4cb3ff;
+      --accent-soft: color-mix(in oklab, #4cb3ff 15%, transparent);
+      --accent-fg: #07111e;
+      --ok: #3dd69d;
+      --warn: #f0b84c;
+      --err: #f57070;
+      --err-bg: #351b21;
+      --cache: #44d1d6;
+    }
+
+    :root:has(> head > meta[name="color-scheme"][content="light"]) {
+      color-scheme: light;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
+        color-scheme: dark;
+        --ghnt-bg: #080d16;
+        --ghnt-surface: #111824;
+        --ghnt-surface-2: #172132;
+        --bg: #080d16;
+        --surface: #111824;
+        --surface-2: #172132;
+        --surface-hover: #1e2b40;
+        --active-bg: #17273f;
+        --border: #243347;
+        --border-ctrl: #536e8f;
+        --border-soft: #1a2638;
+        --fg: #eef6ff;
+        --fg-2: #bad0e8;
+        --muted: #829bb8;
+        --accent: #4cb3ff;
+        --accent-soft: color-mix(in oklab, #4cb3ff 15%, transparent);
+        --accent-fg: #07111e;
+        --ok: #3dd69d;
+        --warn: #f0b84c;
+        --err: #f57070;
+        --err-bg: #351b21;
+        --cache: #44d1d6;
+      }
+    }
+
+/* GHNT Crystal Liquid Glass Material System
+ *
+ * Optical principles (Apple Liquid Glass / visionOS restraint + GHNT gahnite crystal DNA):
+ *   - Pure glacial ice and gahnite blue optics (no neon magenta/purple, no sparkle particles).
+ *   - Multi-layer frosted translucency over subtle cold-mineral depth field.
+ *   - 1px masked Fresnel specular rim catching 135-deg directional light + live pointer highlight.
+ *   - Diagonal crystal sheen sweep on hover/focus (compositor-only transform/opacity).
+ *   - Full accessibility fallbacks: prefers-reduced-transparency, prefers-reduced-motion, forced-colors.
+ */
+
+:root {
+  --in-oklab: ;
+
+  /* Light mode — Glacial Ice Glass */
+  --ghnt-glass-bg: rgba(255, 255, 255, 0.68);
+  --ghnt-glass-bg-elev: rgba(255, 255, 255, 0.78);
+  --ghnt-glass-bg-pill: rgba(220, 236, 252, 0.76);
+  --ghnt-glass-blur: 18px;
+  --ghnt-glass-sat: 155%;
+  --ghnt-glass-rim-hi: rgba(255, 255, 255, 0.92);
+  --ghnt-glass-rim-mid: rgba(19, 92, 196, 0.22);
+  --ghnt-glass-rim-lo: rgba(19, 92, 196, 0.09);
+  --ghnt-glass-rim-oppose: rgba(99, 191, 255, 0.45);
+  --ghnt-glass-spec: rgba(255, 255, 255, 0.72);
+  --ghnt-glass-spec-tint: rgba(56, 158, 255, 0.28);
+  --ghnt-glass-inset-top: rgba(255, 255, 255, 0.85);
+  --ghnt-glass-inset-bot: rgba(15, 63, 146, 0.10);
+  --ghnt-glass-shadow:
+    0 1px 2px rgba(12, 23, 38, 0.06),
+    0 10px 28px -8px rgba(15, 63, 146, 0.14),
+    inset 0 1px 0 var(--ghnt-glass-inset-top),
+    inset 0 -1px 0 var(--ghnt-glass-inset-bot);
+  --ghnt-glass-shadow-elev:
+    0 2px 6px rgba(12, 23, 38, 0.08),
+    0 20px 44px -12px rgba(15, 63, 146, 0.20),
+    inset 0 1px 0 var(--ghnt-glass-inset-top),
+    inset 0 -1px 0 var(--ghnt-glass-inset-bot);
+  --ghnt-ambient-a: rgba(99, 191, 255, 0.22);
+  --ghnt-ambient-b: rgba(19, 92, 196, 0.12);
+}
+
+@supports (background: linear-gradient(in oklab, white, black)) {
+  :root {
+    --in-oklab: in oklab;
+  }
+}
+
+:root[data-theme="dark"],
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  --ghnt-glass-bg: rgba(16, 24, 38, 0.64);
+  --ghnt-glass-bg-elev: rgba(20, 31, 49, 0.72);
+  --ghnt-glass-bg-pill: rgba(28, 49, 80, 0.66);
+  --ghnt-glass-blur: 22px;
+  --ghnt-glass-sat: 170%;
+  --ghnt-glass-rim-hi: rgba(223, 243, 255, 0.56);
+  --ghnt-glass-rim-mid: rgba(158, 215, 255, 0.18);
+  --ghnt-glass-rim-lo: rgba(158, 215, 255, 0.06);
+  --ghnt-glass-rim-oppose: rgba(76, 179, 255, 0.36);
+  --ghnt-glass-spec: rgba(223, 243, 255, 0.88);
+  --ghnt-glass-spec-tint: rgba(76, 179, 255, 0.34);
+  --ghnt-glass-inset-top: rgba(223, 243, 255, 0.22);
+  --ghnt-glass-inset-bot: rgba(5, 10, 20, 0.62);
+  --ghnt-glass-shadow:
+    0 1px 2px rgba(2, 6, 14, 0.45),
+    0 12px 32px -10px rgba(2, 8, 20, 0.64),
+    inset 0 1px 0 var(--ghnt-glass-inset-top),
+    inset 0 -1px 0 var(--ghnt-glass-inset-bot);
+  --ghnt-glass-shadow-elev:
+    0 4px 12px rgba(2, 6, 14, 0.52),
+    0 24px 56px -14px rgba(2, 8, 22, 0.76),
+    inset 0 1px 0 var(--ghnt-glass-inset-top),
+    inset 0 -1px 0 var(--ghnt-glass-inset-bot);
+  --ghnt-ambient-a: rgba(56, 158, 255, 0.14);
+  --ghnt-ambient-b: rgba(19, 88, 190, 0.18);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not(:has(> head > meta[name="color-scheme"][content="light"])) {
+    --ghnt-glass-bg: rgba(16, 24, 38, 0.64);
+    --ghnt-glass-bg-elev: rgba(20, 31, 49, 0.72);
+    --ghnt-glass-bg-pill: rgba(28, 49, 80, 0.66);
+    --ghnt-glass-blur: 22px;
+    --ghnt-glass-sat: 170%;
+    --ghnt-glass-rim-hi: rgba(223, 243, 255, 0.56);
+    --ghnt-glass-rim-mid: rgba(158, 215, 255, 0.18);
+    --ghnt-glass-rim-lo: rgba(158, 215, 255, 0.06);
+    --ghnt-glass-rim-oppose: rgba(76, 179, 255, 0.36);
+    --ghnt-glass-spec: rgba(223, 243, 255, 0.88);
+    --ghnt-glass-spec-tint: rgba(76, 179, 255, 0.34);
+    --ghnt-glass-inset-top: rgba(223, 243, 255, 0.22);
+    --ghnt-glass-inset-bot: rgba(5, 10, 20, 0.62);
+    --ghnt-glass-shadow:
+      0 1px 2px rgba(2, 6, 14, 0.45),
+      0 12px 32px -10px rgba(2, 8, 20, 0.64),
+      inset 0 1px 0 var(--ghnt-glass-inset-top),
+      inset 0 -1px 0 var(--ghnt-glass-inset-bot);
+    --ghnt-glass-shadow-elev:
+      0 4px 12px rgba(2, 6, 14, 0.52),
+      0 24px 56px -14px rgba(2, 8, 22, 0.76),
+      inset 0 1px 0 var(--ghnt-glass-inset-top),
+      inset 0 -1px 0 var(--ghnt-glass-inset-bot);
+    --ghnt-ambient-a: rgba(56, 158, 255, 0.14);
+    --ghnt-ambient-b: rgba(19, 88, 190, 0.18);
+  }
+}
+
+/* Cold mineral light field — gives translucent glass subtle optical depth to refract */
+.ghnt-mineral-canvas {
+  background-color: var(--ghnt-bg, #0b1018);
+  background-image:
+    radial-gradient(62rem 36rem at 14% -6%, var(--ghnt-ambient-a), transparent 68%),
+    radial-gradient(50rem 32rem at 88% 12%, var(--ghnt-ambient-b), transparent 66%),
+    radial-gradient(44rem 28rem at 52% 104%, var(--ghnt-ambient-a), transparent 70%);
+  background-attachment: fixed;
+}
+
+/* Core Liquid Glass Surface */
+.ghnt-glass,
+.ghnt-glass-elevated,
+.ghnt-glass-pill {
+  position: relative;
+  isolation: isolate;
+  background: var(--ghnt-glass-bg);
+  backdrop-filter: blur(var(--ghnt-glass-blur)) saturate(var(--ghnt-glass-sat));
+  -webkit-backdrop-filter: blur(var(--ghnt-glass-blur)) saturate(var(--ghnt-glass-sat));
+  box-shadow: var(--ghnt-glass-shadow);
+  transition:
+    background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ghnt-glass-elevated {
+  background: var(--ghnt-glass-bg-elev);
+  box-shadow: var(--ghnt-glass-shadow-elev);
+}
+
+.ghnt-glass-pill {
+  background: var(--ghnt-glass-bg-pill);
+}
+
+/* 1px Optical Fresnel Specular Rim (directional 135-deg + opposing corner caustic + pointer light) */
+.ghnt-glass::before,
+.ghnt-glass-elevated::before,
+.ghnt-glass-pill::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 2;
+  background:
+    radial-gradient(
+      240px circle at var(--mx, -999px) var(--my, -999px),
+      var(--ghnt-glass-spec) 0%,
+      var(--ghnt-glass-spec-tint) 36%,
+      transparent 72%
+    ),
+    linear-gradient(
+      135deg var(--in-oklab),
+      var(--ghnt-glass-rim-hi) 0%,
+      var(--ghnt-glass-rim-mid) 22%,
+      var(--ghnt-glass-rim-lo) 52%,
+      var(--ghnt-glass-rim-oppose) 100%
+    );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+/* Interactive diagonal crystal sheen sweep (compositor-only transform + opacity) */
+.ghnt-sheen {
+  overflow: hidden;
+}
+
+.ghnt-sheen::after {
+  content: "";
+  position: absolute;
+  inset: -40% -60%;
+  pointer-events: none;
+  z-index: 1;
+  background: linear-gradient(
+    114deg var(--in-oklab),
+    transparent 42%,
+    rgba(223, 243, 255, 0.08) 47.5%,
+    rgba(255, 255, 255, 0.22) 50%,
+    rgba(158, 215, 255, 0.07) 52.5%,
+    transparent 58%
+  );
+  transform: translate3d(-44%, 0, 0);
+  opacity: 0;
+  transition:
+    transform 620ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 260ms ease-out;
+}
+
+.ghnt-sheen:hover::after,
+.ghnt-sheen:focus-visible::after {
+  transform: translate3d(42%, 0, 0);
+  opacity: 1;
+}
+
+/* Tactile 3D Crystal Card (restrained physical tilt <= 3.5deg, Apple TV / visionOS weight) */
+.ghnt-crystal-card {
+  transform: perspective(960px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.ghnt-crystal-card-glint {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+  background: radial-gradient(
+    360px circle at var(--mx, 22%) var(--my, 18%),
+    rgba(223, 243, 255, 0.13) 0%,
+    rgba(76, 179, 255, 0.06) 36%,
+    transparent 70%
+  );
+  opacity: var(--glint, 0.45);
+  transition: opacity 240ms ease-out;
+}
+
+/* Liquid Glass primary crystal button */
+.ghnt-glass-btn {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border: 0;
+  border-radius: 5px;
+  padding: 0.5rem 1rem;
+  min-block-size: 2.25rem;
+  font-weight: 600;
+  cursor: pointer;
+  color: #ffffff;
+  background: linear-gradient(135deg var(--in-oklab), #1b6cd4 0%, #1048a2 100%);
+  box-shadow:
+    0 2px 8px rgba(19, 88, 190, 0.36),
+    inset 0 1px 0 rgba(223, 243, 255, 0.58),
+    inset 0 -1px 0 rgba(10, 32, 76, 0.5);
+  transition: transform 140ms ease-out, box-shadow 180ms ease-out, filter 180ms ease-out;
+}
+
+.ghnt-glass-btn:hover {
+  filter: brightness(1.07);
+  box-shadow:
+    0 4px 16px rgba(56, 158, 255, 0.42),
+    inset 0 1px 0 rgba(235, 248, 255, 0.72),
+    inset 0 -1px 0 rgba(10, 32, 76, 0.45);
+}
+
+.ghnt-glass-btn:active {
+  transform: scale(0.975);
+}
+
+/* Accessibility: Reduced Transparency (Apple-grade opaque crisp fallback) */
+@media (prefers-reduced-transparency: reduce) {
+  .ghnt-glass,
+  .ghnt-glass-elevated,
+  .ghnt-glass-pill {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: var(--ghnt-surface, #111824);
+  }
+  .ghnt-glass-pill {
+    background: var(--ghnt-surface-2, #172132);
+  }
+}
+
+/* Explicit toggle hook for Solid / Reduced Transparency preview */
+:root[data-glass="solid"] .ghnt-glass,
+:root[data-glass="solid"] .ghnt-glass-elevated,
+:root[data-glass="solid"] .ghnt-glass-pill {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: var(--surface, var(--ghnt-surface, #111824));
+}
+
+:root[data-glass="solid"] .ghnt-glass-pill {
+  background: var(--active-bg, var(--surface-2, #172132));
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .ghnt-glass,
+  .ghnt-glass-elevated {
+    background: var(--ghnt-surface, #111824);
+  }
+}
+
+/* Accessibility: Reduced Motion */
+@media (prefers-reduced-motion: reduce) {
+  .ghnt-crystal-card {
+    transform: none !important;
+  }
+  .ghnt-sheen::after {
+    display: none;
+  }
+  .ghnt-glass,
+  .ghnt-glass-elevated,
+  .ghnt-glass-pill,
+  .ghnt-glass-btn {
+    transition: none !important;
+  }
+}
+
+/* Accessibility: Forced Colors Mode */
+@media (forced-colors: active) {
+  .ghnt-glass,
+  .ghnt-glass-elevated,
+  .ghnt-glass-pill {
+    backdrop-filter: none;
+    box-shadow: none;
+    border: 1px solid CanvasText;
+  }
+  .ghnt-glass::before,
+  .ghnt-glass-elevated::before,
+  .ghnt-glass-pill::before,
+  .ghnt-sheen::after,
+  .ghnt-crystal-card-glint {
+    display: none;
+  }
+}
+
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html {
+      background: var(--bg);
+      color: var(--fg);
+      scrollbar-color: var(--border) transparent;
+      scrollbar-width: thin;
+      scroll-padding-top: 5rem;
+    }
+
+    body {
+      margin: 0;
+      color: var(--fg);
+      font-family: var(--font-sans);
+      font-size: 0.9375rem;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    h1, h2, h3 {
+      margin: 0;
+      text-wrap: balance;
+      line-height: 1.2;
+    }
+
+    p {
+      margin: 0;
+      text-wrap: pretty;
+      max-width: 65ch;
+      color: var(--fg-2);
+    }
+
+    .display {
+      font-family: var(--font-display);
+      font-variant-numeric: tabular-nums;
+      font-size-adjust: from-font;
+    }
+
+    .mono { font-family: var(--font-mono); }
+    .num { font-variant-numeric: tabular-nums; }
+
+    .page {
+      max-width: 82rem;
+      margin: 0 auto;
+      padding: 1.5rem 1.5rem 4rem;
+      display: flex;
+      flex-direction: column;
+      gap: 3rem;
+    }
+
+    /* Floating Liquid Glass Topbar */
+    .topbar {
+      position: sticky;
+      top: 0.75rem;
+      z-index: 30;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem 1.25rem;
+      padding: 0.625rem 1rem;
+      border-radius: var(--radius-md);
+    }
+
+    .brand-lockup {
+      display: flex;
+      align-items: center;
+      gap: 0.625rem;
+    }
+
+    .brand-lockup svg {
+      width: 2rem;
+      height: 2rem;
+      flex: none;
+    }
+
+    .brand-title {
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 1.375rem;
+      letter-spacing: 0.05em;
+      color: var(--fg);
+    }
+
+    .topnav {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 1.125rem;
+    }
+
+    .topnav a {
+      color: var(--fg-2);
+      text-decoration: none;
+      font-size: 0.875rem;
+    }
+
+    .topnav a:hover {
+      color: var(--fg);
+    }
+
+    .top-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .seg {
+      display: inline-flex;
+      background: color-mix(in oklab, var(--surface-2) 72%, transparent);
+      border-radius: 6px;
+      padding: 0.1875rem;
+      gap: 0.125rem;
+      border: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+    }
+
+    .seg button {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--fg-2);
+      font-family: var(--font-sans);
+      font-size: 0.8125rem;
+      font-weight: 500;
+      padding: 0.375rem 0.75rem;
+      min-block-size: 2rem;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: background-color 140ms ease, color 140ms ease, transform 120ms ease;
+    }
+
+    .seg button:hover {
+      color: var(--fg);
+      background: color-mix(in oklab, var(--surface-hover) 65%, transparent);
+    }
+
+    .seg button:active {
+      transform: scale(0.975);
+    }
+
+    .seg button[aria-pressed="true"] {
+      background: var(--ghnt-glass-bg-pill);
+      color: var(--fg);
+      box-shadow: inset 0 1px 0 var(--ghnt-glass-inset-top);
+    }
+
+    .section {
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.75rem 1.5rem;
+    }
+
+    .section-head h2 {
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 1.375rem;
+      letter-spacing: 0.01em;
+    }
+
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    /* Interactive Liquid Glass Optics Playground */
+    .optics-stage {
+      position: relative;
+      border-radius: var(--radius-lg);
+      padding: 2rem;
+      overflow: hidden;
+      background:
+        radial-gradient(30rem 22rem at 16% 24%, rgba(76, 179, 255, 0.28), transparent 64%),
+        radial-gradient(28rem 22rem at 82% 76%, rgba(19, 92, 196, 0.34), transparent 66%),
+        repeating-linear-gradient(
+          45deg,
+          color-mix(in oklab, var(--border) 22%, transparent) 0 1px,
+          transparent 1px 2.25rem
+        ),
+        var(--bg);
+      border: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: 1.15fr 1fr 0.95fr;
+      gap: 1.25rem;
+      align-items: stretch;
+    }
+
+    @media (max-width: 980px) {
+      .optics-stage {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .crystal-showcase-card {
+      border-radius: var(--radius-lg);
+      padding: 1.5rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 1.25rem;
+    }
+
+    .crystal-card-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .crystal-emblem-wrap {
+      width: 3.5rem;
+      height: 3.5rem;
+      border-radius: 10px;
+      padding: 0.375rem;
+      display: grid;
+      place-items: center;
+    }
+
+    .crystal-emblem-wrap svg {
+      width: 100%;
+      height: 100%;
+    }
+
+    .crystal-metric-row {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.75rem;
+    }
+
+    .crystal-metric {
+      padding: 0.75rem;
+      border-radius: 8px;
+      background: color-mix(in oklab, var(--bg) 42%, transparent);
+    }
+
+    .crystal-metric-lbl {
+      font-size: 0.75rem;
+      color: var(--muted);
+      display: block;
+    }
+
+    .crystal-metric-val {
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 1.375rem;
+      color: var(--fg);
+      font-size-adjust: from-font;
+    }
+
+    .dock-preview {
+      display: flex;
+      flex-direction: column;
+      gap: 0.875rem;
+    }
+
+    .glass-dock {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 0.375rem;
+      padding: 0.375rem;
+      border-radius: 10px;
+    }
+
+    .dock-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--fg-2);
+      border-radius: 7px;
+      padding: 0.625rem 0.375rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.375rem;
+      font-family: var(--font-sans);
+      font-size: 0.75rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 150ms ease, transform 130ms ease, color 150ms ease;
+    }
+
+    .dock-btn svg {
+      width: 1.5rem;
+      height: 1.5rem;
+    }
+
+    .dock-btn:hover {
+      color: var(--fg);
+      background: color-mix(in oklab, var(--surface-hover) 55%, transparent);
+    }
+
+    .dock-btn:active {
+      transform: scale(0.96);
+    }
+
+    .dock-btn[aria-pressed="true"] {
+      color: var(--fg);
+      background: var(--ghnt-glass-bg-pill);
+      box-shadow: inset 0 1px 0 var(--ghnt-glass-inset-top);
+    }
+
+    .tier-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 0.625rem;
+    }
+
+    .tier-item {
+      border-radius: 8px;
+      padding: 0.75rem 0.875rem;
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+
+    .tier-name {
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 0.9375rem;
+    }
+
+    .tier-spec {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    /* Hero product preview: Sidebar + Live Telemetry Stage */
+    .stage-grid {
+      display: grid;
+      grid-template-columns: 16.5rem minmax(0, 1fr);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+    }
+
+    @media (max-width: 820px) {
+      .stage-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .sidebar-demo {
+      border-right: 1px solid color-mix(in oklab, var(--border) 68%, transparent);
+      padding: 1rem 0.75rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+
+    @media (max-width: 820px) {
+      .sidebar-demo {
+        border-right: 0;
+        border-bottom: 1px solid color-mix(in oklab, var(--border) 68%, transparent);
+      }
+    }
+
+    .sidebar-brand {
+      display: flex;
+      align-items: center;
+      gap: 0.625rem;
+      padding: 0.25rem 0.625rem 0.875rem;
+      margin-bottom: 0.375rem;
+      border-bottom: 1px solid var(--border-soft);
+    }
+
+    .sidebar-brand svg {
+      width: 1.625rem;
+      height: 1.625rem;
+    }
+
+    .sidebar-brand span {
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 1.125rem;
+      letter-spacing: 0.05em;
+    }
+
+    .nav-sep {
+      height: 1px;
+      background: var(--border-soft);
+      margin: 0.5rem 0.5rem;
+    }
+
+    .nav-item {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--fg-2);
+      font-family: var(--font-sans);
+      font-size: 0.9375rem;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      width: 100%;
+      padding: 0.5rem 0.625rem;
+      min-block-size: 2.5rem;
+      border-radius: 7px;
+      cursor: pointer;
+      text-align: left;
+      position: relative;
+      transition: background-color 150ms ease, color 150ms ease, transform 120ms ease;
+    }
+
+    .nav-item:hover {
+      background: color-mix(in oklab, var(--surface-hover) 58%, transparent);
+      color: var(--fg);
+    }
+
+    .nav-item:active {
+      transform: scale(0.985);
+    }
+
+    .nav-item[aria-current="page"] {
+      color: var(--fg);
+    }
+
+    .nav-icon {
+      width: 1.25rem;
+      height: 1.25rem;
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+    }
+
+    .nav-icon svg {
+      width: 100%;
+      height: 100%;
+    }
+
+    .nav-label { flex: 1 1 auto; }
+
+    .nav-badge {
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 0.75rem;
+      min-width: 1.5rem;
+      padding: 0.125rem 0.375rem;
+      border-radius: 4px;
+      background: var(--err-bg);
+      color: var(--err);
+      text-align: center;
+    }
+
+    .stage-main {
+      padding: 1.5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+
+    .stage-header {
+      display: flex;
+      align-items: center;
+      gap: 0.875rem;
+    }
+
+    .stage-header-icon {
+      width: 2.5rem;
+      height: 2.5rem;
+      flex: none;
+    }
+
+    .stage-header h1 {
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 1.5rem;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 0.875rem;
+    }
+
+    @media (max-width: 1080px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    .kpi {
+      border-radius: 8px;
+      padding: 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.375rem;
+    }
+
+    .kpi-label {
+      font-size: 0.8125rem;
+      color: var(--muted);
+    }
+
+    .kpi-val {
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: clamp(1.375rem, 1.1rem + 0.9vw, 1.875rem);
+      line-height: 1.1;
+      color: var(--fg);
+      font-variant-numeric: tabular-nums;
+      font-size-adjust: from-font;
+    }
+
+    .kpi-delta {
+      font-family: var(--font-display);
+      font-weight: 500;
+      font-size: 0.8125rem;
+      color: var(--ok);
+    }
+
+    .kpi-delta.is-err { color: var(--err); }
+    .kpi-delta.is-accent { color: var(--accent); }
+
+    .chart-card {
+      border-radius: 8px;
+      padding: 1rem 1.125rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    .chart-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .chart-title {
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: var(--fg);
+    }
+
+    .chart-unit {
+      font-family: var(--font-display);
+      font-size: 0.8125rem;
+      color: var(--muted);
+    }
+
+    .chart-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    /* Typography tester */
+    .type-surface {
+      border-radius: var(--radius-md);
+      padding: 1.5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+
+    .type-input {
+      width: 100%;
+      border: 0;
+      border-bottom: 1px solid var(--border);
+      background: transparent;
+      color: var(--fg);
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 3rem;
+      line-height: 1.15;
+      padding: 0.5rem 0 0.75rem;
+      font-variant-numeric: tabular-nums;
+      font-size-adjust: from-font;
+    }
+
+    .type-input:focus {
+      outline: none;
+      border-bottom-color: var(--accent);
+    }
+
+    .size-control {
+      display: flex;
+      align-items: center;
+      gap: 0.625rem;
+      font-size: 0.8125rem;
+      color: var(--muted);
+    }
+
+    .size-control input[type="range"] {
+      accent-color: var(--accent);
+      width: 8rem;
+    }
+
+    .tabular-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    .tabular-table th,
+    .tabular-table td {
+      padding: 0.625rem 0.75rem;
+      border-bottom: 1px solid var(--border-soft);
+      text-align: left;
+    }
+
+    .tabular-table th {
+      font-size: 0.8125rem;
+      font-weight: 500;
+      color: var(--muted);
+    }
+
+    .tabular-table td.num-col,
+    .tabular-table th.num-col { text-align: right; }
+
+    .tabular-table td.stat {
+      font-family: var(--font-display);
+      font-weight: 500;
+      font-size: 1.125rem;
+      font-variant-numeric: tabular-nums;
+      font-size-adjust: from-font;
+    }
+
+    .glyph-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(3rem, 1fr));
+      gap: 0.25rem;
+    }
+
+    .glyph-cell {
+      background: color-mix(in oklab, var(--surface-2) 72%, transparent);
+      border-radius: 4px;
+      padding: 0.5rem 0.25rem;
+      text-align: center;
+      font-family: var(--font-display);
+      font-size: 1.375rem;
+      line-height: 1.2;
+      color: var(--fg);
+    }
+
+    /* Color scheme swatches */
+    .swatch-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));
+      gap: 0.75rem;
+    }
+
+    .swatch {
+      appearance: none;
+      border: 0;
+      padding: 0;
+      border-radius: 8px;
+      overflow: hidden;
+      cursor: pointer;
+      text-align: left;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .swatch-chip {
+      height: 3.5rem;
+      width: 100%;
+      display: flex;
+      align-items: flex-end;
+      justify-content: flex-end;
+      padding: 0.375rem 0.5rem;
+      font-family: var(--font-display);
+      font-size: 0.75rem;
+      font-weight: 700;
+    }
+
+    .swatch-meta {
+      padding: 0.625rem 0.75rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.125rem;
+    }
+
+    .swatch-name {
+      font-size: 0.8125rem;
+      font-weight: 600;
+      color: var(--fg);
+    }
+
+    .swatch-code {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    /* Logo gallery */
+    .logo-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(14.5rem, 1fr));
+      gap: 0.875rem;
+    }
+
+    .logo-card {
+      border-radius: 8px;
+      padding: 1.125rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.875rem;
+    }
+
+    .logo-preview {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 0.75rem;
+      background: color-mix(in oklab, var(--bg) 60%, transparent);
+      border-radius: 6px;
+    }
+
+    .logo-preview .lg {
+      width: 4rem;
+      height: 4rem;
+      color: var(--fg);
+    }
+
+    .logo-preview .sm {
+      width: 1.25rem;
+      height: 1.25rem;
+      color: var(--fg-2);
+    }
+
+    .logo-preview svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .logo-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+
+    .logo-name {
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 1rem;
+    }
+
+    .logo-motif {
+      font-size: 0.8125rem;
+      color: var(--muted);
+    }
+
+    .btn-copy {
+      appearance: none;
+      border: 1px solid var(--border-ctrl);
+      background: transparent;
+      color: var(--fg);
+      font-family: var(--font-sans);
+      font-size: 0.75rem;
+      font-weight: 500;
+      padding: 0.3125rem 0.625rem;
+      min-block-size: 1.75rem;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+
+    .btn-copy:hover {
+      background: var(--surface-hover);
+    }
+
+    .rules-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+      gap: 0.875rem;
+    }
+
+    .rule-card {
+      border-radius: 8px;
+      padding: 1.125rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    .rule-card h3 {
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 1rem;
+      color: var(--fg);
+    }
+
+    .rule-list {
+      margin: 0;
+      padding-left: 1.125rem;
+      color: var(--fg-2);
+      font-size: 0.875rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.375rem;
+    }
+
+    .toast {
+      position: fixed;
+      right: 1.25rem;
+      bottom: 1.25rem;
+      z-index: 40;
+      background: var(--fg);
+      color: var(--bg);
+      font-size: 0.8125rem;
+      font-weight: 500;
+      padding: 0.5rem 0.875rem;
+      border-radius: 6px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 160ms ease;
+    }
+
+    .toast.is-shown { opacity: 1; }
+  </style>
+</head>
+<body class="ghnt-mineral-canvas">
+  <div class="page">
+    <header class="topbar ghnt-glass-elevated" data-glass-specular>
+      <div class="brand-lockup">
+        <svg viewBox="0 0 64 64" fill="none" role="img" aria-label="GHNT logo">
+  <polygon points="20,3 44,3 42.5,6.5 21.5,6.5 6.5,21.5 6.5,42.5 3,44 3,20" fill="#9ed7ff"/>
+  <polygon points="44,3 61,20 57.5,21.5 42.5,6.5" fill="#63bfff"/>
+  <polygon points="61,20 61,44 44,61 20,61 21.5,57.5 42.5,57.5 57.5,42.5 57.5,21.5" fill="#0f3f92"/>
+  <polygon points="3,44 20,61 21.5,57.5 6.5,42.5" fill="#1c7ae4"/>
+  <polygon points="21.5,6.5 42.5,6.5 57.5,21.5 6.5,42.5 6.5,21.5" fill="#13233e"/>
+  <polygon points="57.5,21.5 57.5,42.5 42.5,57.5 21.5,57.5 6.5,42.5" fill="#0c172b"/>
+  <polygon points="32,14.84 32,23.42 23.42,32 14.84,32" fill="#dff3ff"/>
+  <polygon points="32,14.84 49.16,32 40.58,32 32,23.42" fill="#63bfff"/>
+  <polygon points="14.84,32 23.42,32 32,40.58 32,49.16" fill="#1c7ae4"/>
+  <polygon points="49.16,32 32,49.16 32,40.58 40.58,32" fill="#0f3f92"/>
+  <polygon points="32,23.42 40.58,32 23.42,32" fill="#9ed7ff"/>
+  <polygon points="23.42,32 40.58,32 32,40.58" fill="#389eff"/>
+</svg>
+        <span class="brand-title">GHNT</span>
+      </div>
+      <nav class="topnav" aria-label="Brand sections">
+        <a href="#preview">Sidebar</a>
+        <a href="#glass">Liquid Glass</a>
+        <a href="#typography">Typography</a>
+        <a href="#colors">Colors</a>
+        <a href="#marks">Logos</a>
+        <a href="#rules">Rules</a>
+      </nav>
+      <div class="top-controls">
+        <div class="seg" role="group" aria-label="Material finish">
+          <button type="button" data-glass-mode="liquid" aria-pressed="true">Liquid Glass</button>
+          <button type="button" data-glass-mode="solid" aria-pressed="false">Solid</button>
+        </div>
+        <div class="seg" role="group" aria-label="Color scheme">
+          <button type="button" data-scheme="system" aria-pressed="true">System</button>
+          <button type="button" data-scheme="light" aria-pressed="false">Light</button>
+          <button type="button" data-scheme="dark" aria-pressed="false">Dark</button>
+        </div>
+      </div>
+    </header>
+
+    <section class="section" id="preview">
+      <div class="section-head">
+        <h2>Sidebar and Telemetry Preview</h2>
+        <div class="controls-row">
+          <div class="seg" role="group" aria-label="Sidebar logo mode">
+            <button type="button" data-sbmode="crystal" aria-pressed="true">Full crystal</button>
+            <button type="button" data-sbmode="mono-active" aria-pressed="false">Mono inactive</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="stage-grid ghnt-glass-elevated" data-glass-specular>
+        <aside class="sidebar-demo" aria-label="GHNT sidebar preview">
+          <div class="sidebar-brand">
+            <svg viewBox="0 0 64 64" fill="none" role="img" aria-label="GHNT logo">
+  <polygon points="20,3 44,3 42.5,6.5 21.5,6.5 6.5,21.5 6.5,42.5 3,44 3,20" fill="#9ed7ff"/>
+  <polygon points="44,3 61,20 57.5,21.5 42.5,6.5" fill="#63bfff"/>
+  <polygon points="61,20 61,44 44,61 20,61 21.5,57.5 42.5,57.5 57.5,42.5 57.5,21.5" fill="#0f3f92"/>
+  <polygon points="3,44 20,61 21.5,57.5 6.5,42.5" fill="#1c7ae4"/>
+  <polygon points="21.5,6.5 42.5,6.5 57.5,21.5 6.5,42.5 6.5,21.5" fill="#13233e"/>
+  <polygon points="57.5,21.5 57.5,42.5 42.5,57.5 21.5,57.5 6.5,42.5" fill="#0c172b"/>
+  <polygon points="32,14.84 32,23.42 23.42,32 14.84,32" fill="#dff3ff"/>
+  <polygon points="32,14.84 49.16,32 40.58,32 32,23.42" fill="#63bfff"/>
+  <polygon points="14.84,32 23.42,32 32,40.58 32,49.16" fill="#1c7ae4"/>
+  <polygon points="49.16,32 32,49.16 32,40.58 40.58,32" fill="#0f3f92"/>
+  <polygon points="32,23.42 40.58,32 23.42,32" fill="#9ed7ff"/>
+  <polygon points="23.42,32 40.58,32 32,40.58" fill="#389eff"/>
+</svg>
+            <span>GHNT</span>
+          </div>
+          <div id="sidebar-list"></div>
+        </aside>
+
+        <div class="stage-main">
+          <div class="stage-header">
+            <div class="stage-header-icon" id="stage-icon"></div>
+            <div>
+              <h1 id="stage-title">Logs</h1>
+            </div>
+          </div>
+
+          <div class="kpi-grid" id="stage-kpis"></div>
+
+          <div class="chart-card ghnt-glass" data-glass-specular>
+            <div class="chart-head">
+              <span class="chart-title" id="chart-title">Decode throughput over 12 buckets</span>
+              <span class="chart-unit" id="chart-unit">tokens/s</span>
+            </div>
+            <svg class="chart-svg" id="stage-chart" viewBox="0 0 760 156" role="img" aria-label="Metric trend chart"></svg>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="glass">
+      <div class="section-head">
+        <h2>Crystal Liquid Glass Optics</h2>
+        <p>Move your pointer across the cards to inspect the 1px Fresnel specular rim, diagonal refraction sheen, and restrained 3D weight.</p>
+      </div>
+
+      <div class="optics-stage">
+        <article class="crystal-showcase-card ghnt-glass-elevated ghnt-crystal-card ghnt-sheen" data-glass-specular data-glass-tilt="3.2">
+          <div class="ghnt-crystal-card-glint" aria-hidden="true"></div>
+          <div class="crystal-card-top">
+            <div class="crystal-emblem-wrap ghnt-glass-pill"><svg viewBox="0 0 64 64" fill="none" role="img" aria-label="GHNT icon">
+  <polygon points="32,6 32,19 19,32 6,32" fill="#c4e8ff"/>
+  <polygon points="32,6 58,32 45,32 32,19" fill="#63bfff"/>
+  <polygon points="6,32 19,32 32,45 32,58" fill="#1c7ae4"/>
+  <polygon points="58,32 32,58 32,45 45,32" fill="#0f3f92"/>
+  <polygon points="32,19 45,32 19,32" fill="#9ed7ff"/>
+  <polygon points="19,32 45,32 32,45" fill="#389eff"/>
+</svg></div>
+            <span class="display" style="font-size:0.8125rem;color:var(--accent)">GHNT GLASS</span>
+          </div>
+          <div>
+            <h3 class="display" style="font-size:1.375rem;margin-bottom:0.375rem">Refractive Telemetry Card</h3>
+            <p style="font-size:0.875rem">Frosted glacial depth, directional 135-degree Fresnel edge reflection, and compositor-only sheen sweep.</p>
+          </div>
+          <div class="crystal-metric-row">
+            <div class="crystal-metric">
+              <span class="crystal-metric-lbl">Decode p50</span>
+              <span class="crystal-metric-val">142.8 t/s</span>
+            </div>
+            <div class="crystal-metric">
+              <span class="crystal-metric-lbl">Prefix hit</span>
+              <span class="crystal-metric-val">86.4%</span>
+            </div>
+          </div>
+          <div>
+            <button type="button" class="ghnt-glass-btn ghnt-sheen" id="btn-sheen-demo">Inspect Logs</button>
+          </div>
+        </article>
+
+        <article class="crystal-showcase-card ghnt-glass-elevated ghnt-crystal-card ghnt-sheen" data-glass-specular data-glass-tilt="2.6">
+          <div class="ghnt-crystal-card-glint" aria-hidden="true"></div>
+          <div class="dock-preview">
+            <h3 class="display" style="font-size:1.125rem">Liquid Glass Action Dock</h3>
+            <p style="font-size:0.875rem">Active states lift into a specular pill with crisp top refraction rather than heavy outlines.</p>
+            <div class="glass-dock ghnt-glass" data-glass-specular role="group" aria-label="Crystal dock demo">
+              <button type="button" class="dock-btn" data-dock="overview" aria-pressed="false"><svg viewBox="0 0 64 64" fill="none" role="img" aria-label="Overview icon">
+  <polygon points="13,33 19,39 13,41 7,39" fill="#c4e8ff"/>
+  <polygon points="7,39 13,41 13,56 7,56" fill="#9ed7ff"/>
+  <polygon points="13,41 19,39 19,56 13,56" fill="#1c7ae4"/>
+  <polygon points="32,21 39,28 32,30 25,28" fill="#c4e8ff"/>
+  <polygon points="25,28 32,30 32,56 25,56" fill="#63bfff"/>
+  <polygon points="32,30 39,28 39,56 32,56" fill="#1358be"/>
+  <polygon points="51,8 57,15 51,18 45,15" fill="#c4e8ff"/>
+  <polygon points="45,15 51,18 51,56 45,56" fill="#9ed7ff"/>
+  <polygon points="51,18 57,15 57,56 51,56" fill="#0f3f92"/>
+</svg><span>Overview</span></button>
+              <button type="button" class="dock-btn" data-dock="trends" aria-pressed="false"><svg viewBox="0 0 64 64" fill="none" role="img" aria-label="Trends icon">
+  <polygon points="6,47 25,24 34,33 45,20 49,24 34,41 25,32 10,52" fill="#c4e8ff"/>
+  <polygon points="10,52 25,32 34,41 49,24 53,28 34,49 25,40 14,56" fill="#1c7ae4"/>
+  <polygon points="34,10 58,10 48,20 39,20" fill="#9ed7ff"/>
+  <polygon points="58,10 58,34 48,29 48,20" fill="#1358be"/>
+  <polygon points="39,20 48,20 48,29" fill="#389eff"/>
+</svg><span>Trends</span></button>
+              <button type="button" class="dock-btn" data-dock="logs" aria-pressed="true"><svg viewBox="0 0 64 64" fill="none" role="img" aria-label="Logs icon">
+  <polygon points="10,10 58,10 54,15.5 6,15.5" fill="#c4e8ff"/>
+  <polygon points="6,15.5 54,15.5 50,21 6,21" fill="#389eff"/>
+  <polygon points="10,27 46,27 42,32.5 6,32.5" fill="#9ed7ff"/>
+  <polygon points="6,32.5 42,32.5 38,38 6,38" fill="#1c7ae4"/>
+  <polygon points="10,44 32,44 28,49.5 6,49.5" fill="#63bfff"/>
+  <polygon points="6,49.5 28,49.5 24,55 6,55" fill="#1358be"/>
+  <polygon points="48,42 56,49.5 48,49.5" fill="#c4e8ff"/>
+  <polygon points="48,42 48,49.5 40,49.5" fill="#9ed7ff"/>
+  <polygon points="40,49.5 48,49.5 48,57" fill="#1c7ae4"/>
+  <polygon points="48,49.5 56,49.5 48,57" fill="#0f3f92"/>
+</svg><span>Logs</span></button>
+              <button type="button" class="dock-btn" data-dock="cache" aria-pressed="false"><svg viewBox="0 0 64 64" fill="none" role="img" aria-label="Cache icon">
+  <polygon points="32,7 32,27 8,17" fill="#c4e8ff"/>
+  <polygon points="32,7 56,17 32,27" fill="#9ed7ff"/>
+  <polygon points="8,17 32,27 32,34 8,24" fill="#389eff"/>
+  <polygon points="32,27 56,17 56,24 32,34" fill="#1358be"/>
+  <polygon points="8,30 32,40 32,46 8,36" fill="#63bfff"/>
+  <polygon points="32,40 56,30 56,36 32,46" fill="#1c7ae4"/>
+  <polygon points="8,42 32,52 32,58 8,48" fill="#1c7ae4"/>
+  <polygon points="32,52 56,42 56,48 32,58" fill="#0f3f92"/>
+</svg><span>Cache</span></button>
+            </div>
+          </div>
+          <div class="crystal-metric">
+            <span class="crystal-metric-lbl">Selected module</span>
+            <span class="crystal-metric-val" id="dock-readout">Logs</span>
+          </div>
+        </article>
+
+        <article class="crystal-showcase-card ghnt-glass" data-glass-specular>
+          <h3 class="display" style="font-size:1.125rem">Elevation Layers</h3>
+          <div class="tier-stack">
+            <div class="tier-item ghnt-glass" data-glass-specular>
+              <span class="tier-name">Surface</span>
+              <span class="tier-spec">.ghnt-glass</span>
+            </div>
+            <div class="tier-item ghnt-glass-elevated" data-glass-specular>
+              <span class="tier-name">Elevated</span>
+              <span class="tier-spec">.ghnt-glass-elevated</span>
+            </div>
+            <div class="tier-item ghnt-glass-pill" data-glass-specular>
+              <span class="tier-name">Active Pill</span>
+              <span class="tier-spec">.ghnt-glass-pill</span>
+            </div>
+          </div>
+          <p style="font-size:0.8125rem;color:var(--muted)">Automatically degrades to crisp solid surfaces under reduced-transparency or forced-colors modes.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="typography">
+      <div class="section-head">
+        <h2>GHNT Display Typeface</h2>
+        <div class="controls-row">
+          <div class="seg" role="group" aria-label="Font weight">
+            <button type="button" data-weight="500" aria-pressed="false">Medium 500</button>
+            <button type="button" data-weight="700" aria-pressed="true">Bold 700</button>
+          </div>
+          <label class="size-control">
+            <span>Size</span>
+            <input type="range" id="type-size" min="20" max="88" value="48" />
+            <span class="display" id="type-size-val">48px</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="type-surface ghnt-glass" data-glass-specular>
+        <input
+          type="text"
+          class="type-input"
+          id="type-tester"
+          aria-label="Test text in GHNT Display"
+          value="GHNT 142.8 t/s  99.94%  $0.042"
+        />
+
+        <table class="tabular-table" aria-label="Tabular numeral alignment">
+          <thead>
+            <tr>
+              <th>Metric</th>
+              <th class="num-col">Decode</th>
+              <th class="num-col">Cache Hit</th>
+              <th class="num-col">VRAM</th>
+              <th class="num-col">Delta</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="mono">qwen3-32b-q4</td>
+              <td class="num-col stat">142.8 t/s</td>
+              <td class="num-col stat">94.12%</td>
+              <td class="num-col stat">18.4 GiB</td>
+              <td class="num-col stat" style="color:var(--ok)">+12.4% ↑</td>
+            </tr>
+            <tr>
+              <td class="mono">llama-3.2-8b-q8</td>
+              <td class="num-col stat">215.0 t/s</td>
+              <td class="num-col stat">88.05%</td>
+              <td class="num-col stat">08.2 GiB</td>
+              <td class="num-col stat" style="color:var(--ok)">+04.1% ↑</td>
+            </tr>
+            <tr>
+              <td class="mono">mistral-small-24b-q4</td>
+              <td class="num-col stat">088.3 t/s</td>
+              <td class="num-col stat">61.90%</td>
+              <td class="num-col stat">14.6 GiB</td>
+              <td class="num-col stat" style="color:var(--err)">-03.1% ↓</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div class="glyph-grid" id="glyph-grid" aria-label="GHNT Display character set"></div>
+      </div>
+    </section>
+
+    <section class="section" id="colors">
+      <div class="section-head">
+        <h2>Color Scheme</h2>
+        <p>Click any swatch to copy its hex value. Contrast ratios are measured against the active surface token.</p>
+      </div>
+      <div class="swatch-grid" id="crystal-swatches"></div>
+      <div class="swatch-grid" id="theme-swatches"></div>
+    </section>
+
+    <section class="section" id="marks">
+      <div class="section-head">
+        <h2>Primary and Sidebar Logos</h2>
+        <div class="controls-row">
+          <div class="seg" role="group" aria-label="Logo variant">
+            <button type="button" data-variant="sidebar" aria-pressed="true">Sidebar crystal</button>
+            <button type="button" data-variant="emblem" aria-pressed="false">Full emblem</button>
+            <button type="button" data-variant="mono" aria-pressed="false">Monochrome</button>
+          </div>
+        </div>
+      </div>
+      <div class="logo-grid" id="logo-grid"></div>
+    </section>
+
+    <section class="section" id="rules">
+      <div class="section-head">
+        <h2>Corporate Design Rules</h2>
+      </div>
+      <div class="rules-grid">
+        <div class="rule-card ghnt-glass" data-glass-specular>
+          <h3>Crystal Geometry</h3>
+          <ul class="rule-list">
+            <li>Every mark is built on a 64x64 grid with 45-degree chamfer cuts.</li>
+            <li>Directional light enters at 135 degrees (top-left) across flat polygons.</li>
+            <li>Keep marks crisp without soft blur; reserve Liquid Glass for UI surfaces.</li>
+            <li>Maintain at least 25% clear space around the primary mark.</li>
+          </ul>
+        </div>
+        <div class="rule-card ghnt-glass" data-glass-specular>
+          <h3>Liquid Glass Discipline</h3>
+          <ul class="rule-list">
+            <li>Ice blue and glacial white specular rims only; never neon magenta or sparkles.</li>
+            <li>Use 1px masked Fresnel bevels and subtle hover sheen sweeps over frosted depth.</li>
+            <li>Cap 3D perspective tilt to 3.5 degrees on featured cards only; keep data tables flat.</li>
+            <li>Honor reduced-transparency, reduced-motion, and forced-colors preferences.</li>
+          </ul>
+        </div>
+        <div class="rule-card ghnt-glass" data-glass-specular>
+          <h3>Typography and Numbers</h3>
+          <ul class="rule-list">
+            <li>GHNT Display Bold (700) for wordmark, page titles, and KPI totals.</li>
+            <li>GHNT Display Medium (500) for numeric columns and gauge readouts.</li>
+            <li>Digits 0 through 9 share locked tabular widths (610 Medium, 636 Bold).</li>
+            <li>Keep font weight constant across inactive, hover, and selected states.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script id="ghnt-brand-data" type="application/json">{"tokens":{"brand":{"name":"GHNT","mineral":"Gahnite (ZnAl2O4 octahedral blue spinel)","geometry":{"grid":64,"chamferAngleDeg":45,"lightDirectionDeg":135,"facetShading":"flat-polygonal"},"material":{"name":"GHNT Crystal Liquid Glass","backdropDark":"blur(22px) saturate(170%)","backdropLight":"blur(18px) saturate(155%)","fresnelRimPx":1,"maxCardTiltDeg":3.2,"reducedTransparencyFallback":"opaque-surface","stylesheet":"glass.css","interactionScript":"glass.js"}},"typography":{"display":{"family":"GHNT Display","weights":[400,500,700],"files":{"400":["fonts/GHNTDisplay-Regular.woff2","fonts/GHNTDisplay-Regular.ttf","fonts/GHNTDisplay-Regular.otf"],"500":["fonts/GHNTDisplay-Medium.woff2","fonts/GHNTDisplay-Medium.ttf","fonts/GHNTDisplay-Medium.otf"],"700":["fonts/GHNTDisplay-Bold.woff2","fonts/GHNTDisplay-Bold.ttf","fonts/GHNTDisplay-Bold.otf"]},"metrics":{"unitsPerEm":1000,"capHeight":720,"xHeight":524,"tabularDigitAdvance":{"400":604,"500":610,"700":636}},"usage":"Wordmark, KPI readouts, gauge numerals, headline metrics, table totals"},"ui":{"family":"-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif","usage":"Navigation labels, form controls, dropdowns, body descriptions"},"mono":{"family":"ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace","usage":"Literal machine text only: model IDs, trace IDs, hex codes, commands, file paths"}},"palette":{"crystal":{"ice-100":{"hex":"#e1f3ff","role":"Specular top-left facet"},"ice-200":{"hex":"#a8ddff","role":"Glacier highlight plane & bevel edge"},"crystal-300":{"hex":"#6cc4ff","role":"Secondary lit facet"},"crystal-400":{"hex":"#4cb3ff","role":"Dark-mode primary accent & crystal table"},"crystal-500":{"hex":"#1f7fe8","role":"Core gahnite plane"},"crystal-600":{"hex":"#135cc4","role":"Light-mode primary accent & shaded pavilion"},"crystal-700":{"hex":"#114399","role":"Deep sapphire shadow facet"},"crystal-800":{"hex":"#0e2c61","role":"Abyssal interior plane"},"crystal-950":{"hex":"#0b162a","role":"Mineral die backing"}},"dark":{"bg":"#0b1018","surface":"#111824","surface-2":"#172132","surface-hover":"#1e2b40","border":"#243347","border-ctrl":"#536e8f","border-soft":"#1a2638","fg":"#eef6ff","fg-2":"#bad0e8","muted":"#829bb8","accent":"#4cb3ff","accent-fg":"#07111e","ok":"#3dd69d","warn":"#f0b84c","err":"#f57070","cache":"#44d1d6","series":["#4cb3ff","#44d1d6","#f0b84c","#3dd69d","#f27aa3","#a88bfa","#d6c858","#66b2e8"]},"light":{"bg":"#f2f6fb","surface":"#ffffff","surface-2":"#e7eff8","surface-hover":"#dbe7f5","border":"#cddae9","border-ctrl":"#7088a6","border-soft":"#dde7f3","fg":"#0c1726","fg-2":"#283b54","muted":"#4b607a","accent":"#135cc4","accent-fg":"#ffffff","ok":"#0c7752","warn":"#8f5500","err":"#c42830","cache":"#0c6f78","series":["#135cc4","#0c6f78","#9c5b00","#0c7752","#b52a5c","#6443b8","#706600","#2466a8"]}},"sidebarLogos":[{"id":"overview","label":"Overview","group":"analytics","motif":"Three ascending cleaved crystal telemetry pillars"},{"id":"trends","label":"Trends","group":"analytics","motif":"Faceted ascending fracture trajectory with octahedral apex"},{"id":"explore","label":"Explore","group":"analytics","motif":"Octagonal refractive crystal loupe with beveled handle"},{"id":"logs","label":"Logs","group":"operations","motif":"Three staggered 45-degree beveled crystal strata bars"},{"id":"cache","label":"Cache","group":"operations","motif":"Three suspended cut-crystal hexagonal wafers"},{"id":"compare","label":"Compare","group":"operations","motif":"Twin mirrored chamfered crystal monoliths across cleavage axis"},{"id":"bench","label":"Benchmarks","group":"operations","motif":"Octagonal crystal chronometer bezel with faceted speed needle and diamond hub"},{"id":"reliability","label":"Reliability","group":"operations","motif":"Four-plane faceted gahnite shield with central diamond table"}]},"markIds":["ghnt","overview","trends","explore","logs","cache","compare","bench","reliability"],"markLabels":{"ghnt":"GHNT","overview":"Overview","trends":"Trends","explore":"Explore","logs":"Logs","cache":"Cache","compare":"Compare","bench":"Benchmarks","reliability":"Reliability"},"markMotifs":{"ghnt":"Octahedral gahnite gem inside chamfered mineral die","overview":"Three ascending cleaved crystal telemetry pillars","trends":"Faceted ascending fracture trajectory with octahedral apex","explore":"Octagonal refractive crystal loupe with beveled handle","logs":"Three staggered 45-degree beveled crystal strata bars","cache":"Three suspended cut-crystal hexagonal wafers","compare":"Twin mirrored chamfered crystal monoliths across cleavage axis","bench":"Octagonal crystal chronometer bezel with faceted speed needle and diamond hub","reliability":"Four-plane faceted gahnite shield with central diamond table"},"svgs":{"ghnt":{"sidebar":"<svg viewBox=\"0 0 64 64\" fill=\"none\" role=\"img\" aria-label=\"GHNT icon\">\n  <polygon points=\"32,6 32,19 19,32 6,32\" fill=\"#c4e8ff\"/>\n  <polygon points=\"32,6 58,32 45,32 32,19\" fill=\"#63bfff\"/>\n  <polygon points=\"6,32 19,32 32,45 32,58\" fill=\"#1c7ae4\"/>\n  <polygon points=\"58,32 32,58 32,45 45,32\" fill=\"#0f3f92\"/>\n  <polygon points=\"32,19 45,32 19,32\" fill=\"#9ed7ff\"/>\n  <polygon points=\"19,32 45,32 32,45\" fill=\"#389eff\"/>\n<\/svg>","emblem":"<svg viewBox=\"0 0 64 64\" fill=\"none\" role=\"img\" aria-label=\"GHNT logo\">\n  <polygon points=\"20,3 44,3 42.5,6.5 21.5,6.5 6.5,21.5 6.5,42.5 3,44 3,20\" fill=\"#9ed7ff\"/>\n  <polygon points=\"44,3 61,20 57.5,21.5 42.5,6.5\" fill=\"#63bfff\"/>\n  <polygon points=\"61,20 61,44 44,61 20,61 21.5,57.5 42.5,57.5 57.5,42.5 57.5,21.5\" fill=\"#0f3f92\"/>\n  <polygon points=\"3,44 20,61 21.5,57.5 6.5,42.5\" fill=\"#1c7ae4\"/>\n  <polygon points=\"21.5,6.5 42.5,6.5 57.5,21.5 6.5,42.5 6.5,21.5\" fill=\"#13233e\"/>\n  <polygon points=\"57.5,21.5 57.5,42.5 42.5,57.5 21.5,57.5 6.5,42.5\" fill=\"#0c172b\"/>\n  <polygon points=\"32,14.84 32,23.42 23.42,32 14.84,32\" fill=\"#dff3ff\"/>\n  <polygon points=\"32,14.84 49.16,32 40.58,32 32,23.42\" fill=\"#63bfff\"/>\n  <polygon points=\"14.84,32 23.42,32 32,40.58 32,49.16\" fill=\"#1c7ae4\"/>\n  <polygon points=\"49.16,32 32,49.16 32,40.58 40.58,32\" fill=\"#0f3f92\"/>\n  <polygon points=\"32,23.42 40.58,32 23.42,32\" fill=\"#9ed7ff\"/>\n  <polygon points=\"23.42,32 40.58,32 32,40.58\" fill=\"#389eff\"/>\n<\/svg>","mono":"<svg viewBox=\"0 0 64 64\" fill=\"none\" role=\"img\" aria-label=\"GHNT monochrome icon\">\n  <polygon points=\"32,6 32,19 19,32 6,32\" fill=\"currentColor\"/>\n  <polygon points=\"32,6 58,32 45,32 32,19\" fill=\"currentColor\" fill-opacity=\"0.72\"/>\n  <polygon points=\"6,32 19,32 32,45 32,58\" fill=\"currentColor\" fill-opacity=\"0.52\"/>\n  <polygon points=\"58,32 32,58 32,45 45,32\" fill=\"currentColor\" fill-opacity=\"0.32\"/>\n  <polygon points=\"32,19 45,32 19,32\" fill=\"currentColor\" fill-opacity=\"0.86\"/>\n  <polygon points=\"19,32 45,32 32,45\" fill=\"currentColor\" fill-opacity=\"0.62\"/>\n<\/svg>"},"overview":{"sidebar":"<svg viewBox=\"0 0 64 64\" fill=\"none\" role=\"img\" aria-label=\"Overview icon\">\n  <polygon points=\"13,33 19,39 13,41 7,39\" fill=\"#c4e8ff\"/>\n  <polygon points=\"7,39 13,41 13,56 7,56\" fill=\"#9ed7ff\"/>\n  <polygon points=\"13,41 19,39 19,56 13,56\" fill=\"#1c7ae4\"/>\n  <polygon points=\"32,21 39,28 32,30 25,28\" fill=\"#c4e8ff\"/>\n  <polygon points=\"25,28 32,30 32,56 25,56\" fill=\"#63bfff\"/>\n  <polygon points=\"32,30 39,28 39,56 32,56\" fill=\"#1358be\"/>\n  <polygon points=\"51,8 57,15 51,18 45,15\" fill=\"#c4e8ff\"/>\n  <polygon points=\"45,15 51,18 51,56 45,56\" fill=\"#9ed7ff\"/>\n  <polygon points=\"51,18 57,15 57,56 51,56\" fill=\"#0f3f92\"/>\n<\/svg>","emblem":"<svg viewBox=\"0 0 64 64\" fill=\"none\" role=\"img\" aria-label=\"GHNT Overview emblem\">\n  <polygon points=\"20,3 44,3 42.5,6.5 21.5,6.5 6.5,21.5 6.5,42.5 3,44 3,20\" fill=\"#9ed7ff\"/>\n  <polygon points=\"44,3 61,20 57.5,21.5 42.5,6.5\" fill=\"#63bfff\"/>\n  <polygon points=\"61,20 61,44 44,61 20,61 21.5,57.5 42.5,57.5 57.5,42.5 57.5,21.5\" fill=\"#0f3f92\"/>\n  <polygon points=\"3,44 20,61 21.5,57.5 6.5,42.5\" fill=\"#1c7ae4\"/>\n  <polygon points=\"21.5,6.5 42.5,6.5 57.5,21.5 6.5,42.5 6.5,21.5\" fill=\"#13233e\"/>\n  <polygon points=\"57.5,21.5 57.5,42.5 42.5,57.5 21.5,57.5 6.5,42.5\" fill=\"#0c172b\"/>\n  <polygon points=\"20.6,32.6 24.2,36.2 20.6,37.4 17,36.2\" fill=\"#dff3ff\"/>\n  <polygon points=\"17,36.2 20.6,37.4 20.6,46.4 17,46.4\" fill=\"#9ed7ff\"/>\n  <polygon points=\"20.6,37.4 24.2,36.2 24.2,46.4 20.6,46.4\" fill=\"#1c7ae4\"/>\n  <polygon points=\"32,25.4 36.2,29.6 32,30.8 27.8,29.6\" fill=\"#dff3ff\"/>\n  <polygon points=\"27.8,29.6 32,30.8 32,46.4 27.8,46.4\" fill=\"#63bfff\"/>\n  <polygon points=\"32,30.8 36.2,29.6 36.2,46.4 32,46.4\" fill=\"#1358be\"/>\n  <polygon points=\"43.4,17.6 47,21.8 43.4,23.6 39.8,21.8\" fill=\"#dff3ff\"/>\n  <polygon points=\"39.8,21.8 43.4,23.6 43.4,46.4 39.8,46.4\" fill=\"#9ed7ff\"/>\n  <polygon points=\"43.4,23.6 47,21.8 47,46.4 43.4,46.4\" fill=\"#0f3f92\"/>\n<\/svg>","mono":"<svg viewBox=\"0 0 64 64\" fill=\"none\" role=\"img\" aria-label=\"Overview monochrome icon\">\n  <polygon points=\"13,33 19,39 13,41 7,39\" fill=\"currentColor\"/>\n  <polygon points=\"7,39 13,41 13,56 7,56\" fill=\"currentColor\" fill-opacity=\"0.86\"/>\n  <polygon points=\"13,41 19,39 19,56 13,56\" fill=\"currentColor\" fill-opacity=\"0.52\"/>\n  <polygon points=\"32,21 39,28 32,30 25,28\" fill=\"currentColor\"/>\n  <polygon points=\"25,28 32,30 32,56 25,56\" fill=\"currentColor\" fill-opacity=\"0.72\"/>\n  <polygon points=\"32,30 39,28 39,56 32,56\" fill=\"currentColor\" fill-opacity=\"0.42\"/>\n  <polygon points=\"51,8 57,15 51,18 45,15\" fill=\"currentColor\"/>\n  <polygon points=\"45,15 51,18 51,56 45,56\" fill=\"currentColor\" fill-opacity=\"0.86\"/>\n  <polygon points=\"51,18 57,15 57,56 51,56\" fill=\"currentColor\" fill-opacity=\"0.32\"/>\n<\/svg>"},"trends":{"sidebar":"<svg viewBox=\"0 0 64 64\" fill=\"none\" role=\"img\" aria-label=\"Trends icon\">\n  <polygon points=\"6,47 25,24 34,33 45,20 49,24 34,41 25,32 10,52\" fill=\"#c4e8ff\"/>\n  <polygon points=\"10,52 25,32 34,41 49,24 53,28 34,49 25,40 14,56\" fill=\"#1c7ae4\"/>\n  <polygon points=\"34,10 58,10 48,20 39,20\" fill=\"#9ed7ff\"/>\n  <polygon points=\"58,10 58,34 48,29 48,20\" fill=\"#1358be\"/>\n  <polygon points=\"39,20 48,20 48,29\" fill=\"#389eff\"/>\n<\/svg>","emblem":"<svg viewBox=\"0 0 64 64\" fill=\"none\" role=\"img\" aria-label=\"GHNT Trends emblem\">\n  <polygon points=\"20,3 44,3 42.5,6.5 21.5,6.5 6.5,21.5 6.5,42.5 3,44 3,20\" fill=\"#9ed7ff\"/>\n  <polygon points=\"44,3 61,20 57.5,21.5 42.5,6.5\" fill=\"#63bfff\"/>\n  <polygon points=\"61,20 61,44 44,61 20,61 21.5,57.5 42.5,57.5 57.5,42.5 57.5,21.5\" fill=\"#0f3f92\"/>\n  <polygon points=\"3,44 20,61 21.5,57.5 6.5,42.5\" fill=\"#1c7ae4\"/>\n  <polygon points=\"21.5,6.5 42.5,6.5 57.5,21.5 6.5,42.5 6.5,21.5\" fill=\"#13233e\"/>\n  <polygon points=\"57.5,21.5 57.5,42.5 42.5,57.5 21.5,57.5 6.5,42.5\" fill=\"#0c172b\"/>\n  <polygon points=\"16.4,41 27.8,27.2 33.2,32.6 39.8,24.8 42.2,27.2 33.2,37.4 27.8,32 18.8,44\" fill=\"#dff3ff\"/>\n  <polygon points=\"18.8,44 27.8,32 33.2,37.4 42.2,27.2 44.6,29.6 33.2,42.2 27.8,36.8 21.2,46.4\" fill=\"#1c7ae4\"/>\n  <polygon points=\"33.2,18.8 47.6,18.8 41.6,24.8 36.2,24.8\" fill=\"#9ed7ff\"/>\n  <polygon points=\"47.6,18.8 47.6,33.2 41.6,30.2 41.6,24.8\" fill=\"#1358be\"/>\n  <polygon points=\"36.2,24.8 41.6,24.8 41.6,30.2\" fill=\"#389eff\"/>\n<\/svg>","mono":"<svg viewBox=\"0 0 64 64\" fill=\"none\" role=\"img\" aria-label=\"Trends monochrome icon\">\n  <polygon points=\"6,47 25,24 34,33 45,20 49,24 34,41 25,32 10,52\" fill=\"currentColor\"/>\n  <polygon points=\"10,52 25,32 34,41 49,24 53,28 34,49 25,40 14,56\" fill=\"currentColor\" fill-opacity=\"0.52\"/>\n  <polygon points=\"34,10 58,10 48,20 39,20\" fill=\"currentColor\" fill-opacity=\"0.86\"/>\n  <polygon points=\"58,10 58,34 48,29 48,20\" fill=\"currentColor\" fill-opacity=\"0.42\"/>\n  <polygon points=\"39,20 48,20 48,29\" fill=\"currentColor\" fill-opacity=\"0.62\"/>\n<\/svg>"},"explore":{"sidebar":"<svg viewBox=\"0 0 64 64\" fill=\"none\" role=\"img\" aria-label=\"Explore icon\">\n  <polygon points=\"18,6 34,6 31,14 21,14 14,21 14,31 6,34 6,18\" fill=\"#c4e8ff\"/>\n  <polygon points=\"34,6 46,18 38,21 31,14\" fill=\"#63bfff\"/>\n  <polygon points=\"46,18 46,34 34,46 18,46 21,38 31,38 38,31 38,21\" fill=\"#1358be\"/>\n  <polygon points=\"6,34 18,46 21,38 14,31\" fill=\"#1c7ae4\"/>\n  <polygon points=\"20,19 28,19 20,27\" fill=\"#9ed7ff\"/>\n  <polygon points=\"28,19 33,24 24,33 20,27\" fill=\"#389eff\"/>\n  <polygon points=\"43,37 59,53 55,55 40,40\" fill=\"#c4e8ff\"/>\n  <polygon points=\"40,40 55,55 53,59 37,43\" fill=\"#0f3f92\"/>\n<\/svg>","emblem":"<svg viewBox=\"0 0 64 64\" fill=\"none\" role=\"img\" aria-label=\"GHNT Explore emblem\">\n  <polygon points=\"20,3 44,3 42.5,6.5 21.5,6.5 6.5,21.5 6.5,42.5 3,44 3,20\" fill=\"#9ed7ff\"/>\n  <polygon points=\"44,3 61,20 57.5,21.5 42.5,6.5\" fill=\"#63bfff\"/>\n  <polygon points=\"61,20 61,44 44,61 20,61 21.5,57.5 42.5,57.5 57.5,42.5 57.5,21.5\" fill=\"#0f3f92\"/>\n  <polygon points=\"3,44 20,61 21.5,57.5 6.5,42.5\" fill=\"#1c7ae4\"/>\n  <polygon points=\"21.5,6.5 42.5,6.5 57.5,21.5 6.5,42.5 6.5,21.5\" fill=\"#13233e\"/>\n  <polygon points=\"57.5,21.5 57.5,42.5 42.5,57.5 21.5,57.5 6.5,42.5\" fill=\"#0c172b\"/>\n  <polygon points=\"23.6,16.4 33.2,16.4 31.4,21.2 25.4,21.2 21.2,25.4 21.2,31.4 16.4,33.2 16.4,23.6\" fill=\"#dff3ff\"/>\n  <polygon points=\"33.2,16.4 40.4,23.6 35.6,25.4 31.4,21.2\" fill=\"#63bfff\"/>\n  <polygon points=\"40.4,23.6 40.4,33.2 33.2,40.4 23.6,40.4 25.4,35.6 31.4,35.6 35.6,31.4 35.6,25.4\" fill=\"#1358be\"/>\n  <polygon points=\"16.4,33.2 23.6,40.4 25.4,35.6 21.2,31.4\" fill=\"#1c7ae4\"/>\n  <polygon points=\"24.8,24.2 29.6,24.2 24.8,29\" fill=\"#9ed7ff\"/>\n  <polygon points=\"29.6,24.2 32.6,27.2 27.2,32.6 24.8,29\" fill=\"#389eff\"/>\n  <polygon points=\"38.6,35 48.2,44.6 45.8,45.8 36.8,36.8\" fill=\"#dff3ff\"/>\n  <polygon points=\"36.8,36.8 45.8,45.8 44.6,48.2 35,38.6\" fill=\"#0f3f92\"/>\n<\/svg>","mono":"<svg viewBox=\"0 0 64 64\" fill=\"none\" role=\"img\" aria-label=\"Explore monochrome icon\">\n  <polygon points=\"18,6 34,6 31,14 21,14 14,21 14,31 6,34 6,18\" fill=\"currentColor\"/>\n  <polygon points=\"34,6 46,18 38,21 31,14\" fill=\"currentColor\" fill-opacity=\"0.72\"/>\n  <polygon points=\"46,18 46,34 34,46 18,46 21,38 31,38 38,31 38,21\" fill=\"currentColor\" fill-opacity=\"0.42\"/>\n  <polygon points=\"6,34 18,46 21,38 14,31\" fill=\"currentColor\" fill-opacity=\"0.52\"/>\n  <polygon points=\"20,19 28,19 20,27\" fill=\"currentColor\" fill-opacity=\"0.86\"/>\n  <polygon points=\"28,19 33,24 24,33 20,27\" fill=\"currentColor\" fill-opacity=\"0.62\"/>\n  <polygon points=\"43,37 59,53 55,55 40,40\" fill=\"currentColor\"/>\n  <polygon points=\"40,40 55,55 53,59 37,43\" fill=\"currentColor\" fill-opacity=\"0.32\"/>\n<\/svg>"},"logs":{"sidebar":"<svg viewBox=\"0 0 64 64\" fill=\"none\" role=\"img\" aria-label=\"Logs icon\">\n  <polygon points=\"10,10 58,10 54,15.5 6,15.5\" fill=\"#c4e8ff\"/>\n  <polygon points=\"6,15.5 54,15.5 50,21 6,21\" fill=\"#389eff\"/>\n  <polygon points=\"10,27 46,27 42,32.5 6,32.5\" fill=\"#9ed7ff\"/>\n  <polygon points=\"6,32.5 42,32.5 38,38 6,38\" fill=\"#1c7ae4\"/>\n  <polygon points=\"10,44 32,44 28,49.5 6,49.5\" fill=\"#63bfff\"/>\n  <polygon points=\"6,49.5 28,49.5 24,55 6,55\" fill=\"#1358be\"/>\n  <polygon points=\"48,42 56,49.5 48,49.5\" fill=\"#c4e8ff\"/>\n  <polygon points=\"48,42 48,49.5 40,49.5\" fill=\"#9ed7ff\"/>\n  <polygon points=\"40,49.5 48,49.5 48,57\" fill=\"#1c7ae4\"/>\n  <polygon points=\"48,49.5 56,49.5 48,57\" fill=\"#0f3f92\"/>\n<\/svg>","emblem":"<svg viewBox=\"0 0 64 64\" fill=\"none\" role=\"img\" aria-label=\"GHNT Logs emblem\">\n  <polygon points=\"20,3 44,3 42.5,6.5 21.5,6.5 6.5,21.5 6.5,42.5 3,44 3,20\" fill=\"#9ed7ff\"/>\n  <polygon points=\"44,3 61,20 57.5,21.5 42.5,6.5\" fill=\"#63bfff\"/>\n  <polygon points=\"61,20 61,44 44,61 20,61 21.5,57.5 42.5,57.5 57.5,42.5 57.5,21.5\" fill=\"#0f3f92\"/>\n  <polygon points=\"3,44 20,61 21.5,57.5 6.5,42.5\" fill=\"#1c7ae4\"/>\n  <polygon points=\"21.5,6.5 42.5,6.5 57.5,21.5 6.5,42.5 6.5,21.5\" fill=\"#13233e\"/>\n  <polygon points=\"57.5,21.5 57.5,42.5 42.5,57.5 21.5,57.5 6.5,42.5\" fill=\"#0c172b\"/>\n  <polygon points=\"18.8,18.8 47.6,18.8 45.2,22.1 16.4,22.1\" fill=\"#dff3ff\"/>\n  <polygon points=\"16.4,22.1 45.2,22.1 42.8,25.4 16.4,25.4\" fill=\"#389eff\"/>\n  <polygon points=\"18.8,29 40.4,29 38,32.3 16.4,32.3\" fill=\"#9ed7ff\"/>\n  <polygon points=\"16.4,32.3 38,32.3 35.6,35.6 16.4,35.6\" fill=\"#1c7ae4\"/>\n  <polygon points=\"18.8,39.2 32,39.2 29.6,42.5 16.4,42.5\" fill=\"#63bfff\"/>\n  <polygon points=\"16.4,42.5 29.6,42.5 27.2,45.8 16.4,45.8\" fill=\"#1358be\"/>\n  <polygon points=\"41.6,38 46.4,42.5 41.6,42.5\" fill=\"#dff3ff\"/>\n  <polygon points=\"41.6,38 41.6,42.5 36.8,42.5\" fill=\"#9ed7ff\"/>\n  <polygon points=\"36.8,42.5 41.6,42.5 41.6,47\" fill=\"#1c7ae4\"/>\n  <polygon points=\"41.6,42.5 46.4,42.5 41.6,47\" fill=\"#0f3f92\"/>\n<\/svg>","mono":"<svg viewBox=\"0 0 64 64\" fill=\"none\" role=\"img\" aria-label=\"Logs monochrome icon\">\n  <polygon points=\"10,10 58,10 54,15.5 6,15.5\" fill=\"currentColor\"/>\n  <polygon points=\"6,15.5 54,15.5 50,21 6,21\" fill=\"currentColor\" fill-opacity=\"0.62\"/>\n  <polygon points=\"10,27 46,27 42,32.5 6,32.5\" fill=\"currentColor\" fill-opacity=\"0.86\"/>\n  <polygon points=\"6,32.5 42,32.5 38,38 6,38\" fill=\"currentColor\" fill-opacity=\"0.52\"/>\n  <polygon points=\"10,44 32,44 28,49.5 6,49.5\" fill=\"currentColor\" fill-opacity=\"0.72\"/>\n  <polygon points=\"6,49.5 28,49.5 24,55 6,55\" fill=\"currentColor\" fill-opacity=\"0.42\"/>\n  <polygon points=\"48,42 56,49.5 48,49.5\" fill=\"currentColor\"/>\n  <polygon points=\"48,42 48,49.5 40,49.5\" fill=\"currentColor\" fill-opacity=\"0.86\"/>\n  <polygon points=\"40,49.5 48,49.5 48,57\" fill=\"currentColor\" fill-opacity=\"0.52\"/>\n  <polygon points=\"48,49.5 56,49.5 48,57\" fill=\"currentColor\" fill-opacity=\"0.32\"/>\n<\/svg>"},"cache":{"sidebar":"<svg viewBox=\"0 0 64 64\" fill=\"none\" role=\"img\" aria-label=\"Cache icon\">\n  <polygon points=\"32,7 32,27 8,17\" fill=\"#c4e8ff\"/>\n  <polygon points=\"32,7 56,17 32,27\" fill=\"#9ed7ff\"/>\n  <polygon points=\"8,17 32,27 32,34 8,24\" fill=\"#389eff\"/>\n  <polygon points=\"32,27 56,17 56,24 32,34\" fill=\"#1358be\"/>\n  <polygon points=\"8,30 32,40 32,46 8,36\" fill=\"#63bfff\"/>\n  <polygon points=\"32,40 56,30 56,36 32,46\" fill=\"#1c7ae4\"/>\n  <polygon points=\"8,42 32,52 32,58 8,48\" fill=\"#1c7ae4\"/>\n  <polygon points=\"32,52 56,42 56,48 32,58\" fill=\"#0f3f92\"/>\n<\/svg>","emblem":"<svg viewBox=\"0 0 64 64\" fill=\"none\" role=\"img\" aria-label=\"GHNT Cache emblem\">\n  <polygon points=\"20,3 44,3 42.5,6.5 21.5,6.5 6.5,21.5 6.5,42.5 3,44 3,20\" fill=\"#9ed7ff\"/>\n  <polygon points=\"44,3 61,20 57.5,21.5 42.5,6.5\" fill=\"#63bfff\"/>\n  <polygon points=\"61,20 61,44 44,61 20,61 21.5,57.5 42.5,57.5 57.5,42.5 57.5,21.5\" fill=\"#0f3f92\"/>\n  <polygon points=\"3,44 20,61 21.5,57.5 6.5,42.5\" fill=\"#1c7ae4\"/>\n  <polygon points=\"21.5,6.5 42.5,6.5 57.5,21.5 6.5,42.5 6.5,21.5\" fill=\"#13233e\"/>\n  <polygon points=\"57.5,21.5 57.5,42.5 42.5,57.5 21.5,57.5 6.5,42.5\" fill=\"#0c172b\"/>\n  <polygon points=\"32,16.5 32,28.9 17.12,22.7\" fill=\"#dff3ff\"/>\n  <polygon points=\"32,16.5 46.88,22.7 32,28.9\" fill=\"#9ed7ff\"/>\n  <polygon points=\"17.12,22.7 32,28.9 32,33.24 17.12,27.04\" fill=\"#389eff\"/>\n  <polygon points=\"32,28.9 46.88,22.7 46.88,27.04 32,33.24\" fill=\"#1358be\"/>\n  <polygon points=\"17.12,30.76 32,36.96 32,40.68 17.12,34.48\" fill=\"#63bfff\"/>\n  <polygon points=\"32,36.96 46.88,30.76 46.88,34.48 32,40.68\" fill=\"#1c7ae4\"/>\n  <polygon points=\"17.12,38.2 32,44.4 32,48.12 17.12,41.92\" fill=\"#1c7ae4\"/>\n  <polygon points=\"32,44.4 46.88,38.2 46.88,41.92 32,48.12\" fill=\"#0f3f92\"/>\n<\/svg>","mono":"<svg viewBox=\"0 0 64 64\" fill=\"none\" role=\"img\" aria-label=\"Cache monochrome icon\">\n  <polygon points=\"32,7 32,27 8,17\" fill=\"currentColor\"/>\n  <polygon points=\"32,7 56,17 32,27\" fill=\"currentColor\" fill-opacity=\"0.86\"/>\n  <polygon points=\"8,17 32,27 32,34 8,24\" fill=\"currentColor\" fill-opacity=\"0.62\"/>\n  <polygon points=\"32,27 56,17 56,24 32,34\" fill=\"currentColor\" fill-opacity=\"0.42\"/>\n  <polygon points=\"8,30 32,40 32,46 8,36\" fill=\"currentColor\" fill-opacity=\"0.72\"/>\n  <polygon points=\"32,40 56,30 56,36 32,46\" fill=\"currentColor\" fill-opacity=\"0.52\"/>\n  <polygon points=\"8,42 32,52 32,58 8,48\" fill=\"currentColor\" fill-opacity=\"0.52\"/>\n  <polygon points=\"32,52 56,42 56,48 32,58\" fill=\"currentColor\" fill-opacity=\"0.32\"/>\n<\/svg>"},"compare":{"sidebar":"<svg viewBox=\"0 0 64 64\" fill=\"none\" role=\"img\" aria-label=\"Compare icon\">\n  <polygon points=\"14,9 26,9 26,22 16,22 6,18\" fill=\"#c4e8ff\"/>\n  <polygon points=\"6,18 16,22 16,42 6,46\" fill=\"#9ed7ff\"/>\n  <polygon points=\"16,22 26,22 26,42 16,42\" fill=\"#63bfff\"/>\n  <polygon points=\"6,46 16,42 26,42 26,55 14,55\" fill=\"#1c7ae4\"/>\n  <polygon points=\"38,9 50,9 58,18 48,22 38,22\" fill=\"#63bfff\"/>\n  <polygon points=\"38,22 48,22 48,42 38,42\" fill=\"#1c7ae4\"/>\n  <polygon points=\"48,22 58,18 58,46 48,42\" fill=\"#1358be\"/>\n  <polygon points=\"38,42 48,42 58,46 50,55 38,55\" fill=\"#0f3f92\"/>\n  <polygon points=\"32,23 36,32 32,32\" fill=\"#c4e8ff\"/>\n  <polygon points=\"32,23 32,32 28,32\" fill=\"#9ed7ff\"/>\n  <polygon points=\"28,32 32,32 32,41\" fill=\"#389eff\"/>\n  <polygon points=\"32,32 36,32 32,41\" fill=\"#1358be\"/>\n<\/svg>","emblem":"<svg viewBox=\"0 0 64 64\" fill=\"none\" role=\"img\" aria-label=\"GHNT Compare emblem\">\n  <polygon points=\"20,3 44,3 42.5,6.5 21.5,6.5 6.5,21.5 6.5,42.5 3,44 3,20\" fill=\"#9ed7ff\"/>\n  <polygon points=\"44,3 61,20 57.5,21.5 42.5,6.5\" fill=\"#63bfff\"/>\n  <polygon points=\"61,20 61,44 44,61 20,61 21.5,57.5 42.5,57.5 57.5,42.5 57.5,21.5\" fill=\"#0f3f92\"/>\n  <polygon points=\"3,44 20,61 21.5,57.5 6.5,42.5\" fill=\"#1c7ae4\"/>\n  <polygon points=\"21.5,6.5 42.5,6.5 57.5,21.5 6.5,42.5 6.5,21.5\" fill=\"#13233e\"/>\n  <polygon points=\"57.5,21.5 57.5,42.5 42.5,57.5 21.5,57.5 6.5,42.5\" fill=\"#0c172b\"/>\n  <polygon points=\"21.2,18.2 28.4,18.2 28.4,26 22.4,26 16.4,23.6\" fill=\"#dff3ff\"/>\n  <polygon points=\"16.4,23.6 22.4,26 22.4,38 16.4,40.4\" fill=\"#9ed7ff\"/>\n  <polygon points=\"22.4,26 28.4,26 28.4,38 22.4,38\" fill=\"#63bfff\"/>\n  <polygon points=\"16.4,40.4 22.4,38 28.4,38 28.4,45.8 21.2,45.8\" fill=\"#1c7ae4\"/>\n  <polygon points=\"35.6,18.2 42.8,18.2 47.6,23.6 41.6,26 35.6,26\" fill=\"#63bfff\"/>\n  <polygon points=\"35.6,26 41.6,26 41.6,38 35.6,38\" fill=\"#1c7ae4\"/>\n  <polygon points=\"41.6,26 47.6,23.6 47.6,40.4 41.6,38\" fill=\"#1358be\"/>\n  <polygon points=\"35.6,38 41.6,38 47.6,40.4 42.8,45.8 35.6,45.8\" fill=\"#0f3f92\"/>\n  <polygon points=\"32,26.6 34.4,32 32,32\" fill=\"#dff3ff\"/>\n  <polygon points=\"32,26.6 32,32 29.6,32\" fill=\"#9ed7ff\"/>\n  <polygon points=\"29.6,32 32,32 32,37.4\" fill=\"#389eff\"/>\n  <polygon points=\"32,32 34.4,32 32,37.4\" fill=\"#1358be\"/>\n<\/svg>","mono":"<svg viewBox=\"0 0 64 64\" fill=\"none\" role=\"img\" aria-label=\"Compare monochrome icon\">\n  <polygon points=\"14,9 26,9 26,22 16,22 6,18\" fill=\"currentColor\"/>\n  <polygon points=\"6,18 16,22 16,42 6,46\" fill=\"currentColor\" fill-opacity=\"0.86\"/>\n  <polygon points=\"16,22 26,22 26,42 16,42\" fill=\"currentColor\" fill-opacity=\"0.72\"/>\n  <polygon points=\"6,46 16,42 26,42 26,55 14,55\" fill=\"currentColor\" fill-opacity=\"0.52\"/>\n  <polygon points=\"38,9 50,9 58,18 48,22 38,22\" fill=\"currentColor\" fill-opacity=\"0.72\"/>\n  <polygon points=\"38,22 48,22 48,42 38,42\" fill=\"currentColor\" fill-opacity=\"0.52\"/>\n  <polygon points=\"48,22 58,18 58,46 48,42\" fill=\"currentColor\" fill-opacity=\"0.42\"/>\n  <polygon points=\"38,42 48,42 58,46 50,55 38,55\" fill=\"currentColor\" fill-opacity=\"0.32\"/>\n  <polygon points=\"32,23 36,32 32,32\" fill=\"currentColor\"/>\n  <polygon points=\"32,23 32,32 28,32\" fill=\"currentColor\" fill-opacity=\"0.86\"/>\n  <polygon points=\"28,32 32,32 32,41\" fill=\"currentColor\" fill-opacity=\"0.62\"/>\n  <polygon points=\"32,32 36,32 32,41\" fill=\"currentColor\" fill-opacity=\"0.42\"/>\n<\/svg>"},"bench":{"sidebar":"<svg viewBox=\"0 0 64 64\" fill=\"none\" role=\"img\" aria-label=\"Benchmarks icon\">\n  <polygon points=\"25,5 39,5 39,10 25,10\" fill=\"#c4e8ff\"/>\n  <polygon points=\"32,5 39,5 39,10 32,10\" fill=\"#63bfff\"/>\n  <polygon points=\"29,10 35,10 35,14 29,14\" fill=\"#1c7ae4\"/>\n  <polygon points=\"23,14 41,14 37,22 27,22 18,31 18,41 10,45 10,27\" fill=\"#c4e8ff\"/>\n  <polygon points=\"41,14 54,27 46,31 37,22\" fill=\"#63bfff\"/>\n  <polygon points=\"54,27 54,45 41,58 23,58 27,50 37,50 46,41 46,31\" fill=\"#1358be\"/>\n  <polygon points=\"10,45 23,58 27,50 18,41\" fill=\"#1c7ae4\"/>\n  <polygon points=\"30,34 42,24 43,25 34,38\" fill=\"#c4e8ff\"/>\n  <polygon points=\"34,38 43,25 44,26 35,39\" fill=\"#389eff\"/>\n  <polygon points=\"32,31 37,36 27,36\" fill=\"#9ed7ff\"/>\n  <polygon points=\"27,36 37,36 32,41\" fill=\"#0f3f92\"/>\n<\/svg>","emblem":"<svg viewBox=\"0 0 64 64\" fill=\"none\" role=\"img\" aria-label=\"GHNT Benchmarks emblem\">\n  <polygon points=\"20,3 44,3 42.5,6.5 21.5,6.5 6.5,21.5 6.5,42.5 3,44 3,20\" fill=\"#9ed7ff\"/>\n  <polygon points=\"44,3 61,20 57.5,21.5 42.5,6.5\" fill=\"#63bfff\"/>\n  <polygon points=\"61,20 61,44 44,61 20,61 21.5,57.5 42.5,57.5 57.5,42.5 57.5,21.5\" fill=\"#0f3f92\"/>\n  <polygon points=\"3,44 20,61 21.5,57.5 6.5,42.5\" fill=\"#1c7ae4\"/>\n  <polygon points=\"21.5,6.5 42.5,6.5 57.5,21.5 6.5,42.5 6.5,21.5\" fill=\"#13233e\"/>\n  <polygon points=\"57.5,21.5 57.5,42.5 42.5,57.5 21.5,57.5 6.5,42.5\" fill=\"#0c172b\"/>\n  <polygon points=\"27.8,15.8 36.2,15.8 36.2,18.8 27.8,18.8\" fill=\"#dff3ff\"/>\n  <polygon points=\"32,15.8 36.2,15.8 36.2,18.8 32,18.8\" fill=\"#63bfff\"/>\n  <polygon points=\"30.2,18.8 33.8,18.8 33.8,21.2 30.2,21.2\" fill=\"#1c7ae4\"/>\n  <polygon points=\"26.6,21.2 37.4,21.2 35,26 29,26 23.6,31.4 23.6,37.4 18.8,39.8 18.8,29\" fill=\"#dff3ff\"/>\n  <polygon points=\"37.4,21.2 45.2,29 40.4,31.4 35,26\" fill=\"#63bfff\"/>\n  <polygon points=\"45.2,29 45.2,39.8 37.4,47.6 26.6,47.6 29,42.8 35,42.8 40.4,37.4 40.4,31.4\" fill=\"#1358be\"/>\n  <polygon points=\"18.8,39.8 26.6,47.6 29,42.8 23.6,37.4\" fill=\"#1c7ae4\"/>\n  <polygon points=\"30.8,33.2 38,27.2 38.6,27.8 33.2,35.6\" fill=\"#dff3ff\"/>\n  <polygon points=\"33.2,35.6 38.6,27.8 39.2,28.4 33.8,36.2\" fill=\"#389eff\"/>\n  <polygon points=\"32,31.4 35,34.4 29,34.4\" fill=\"#9ed7ff\"/>\n  <polygon points=\"29,34.4 35,34.4 32,37.4\" fill=\"#0f3f92\"/>\n<\/svg>","mono":"<svg viewBox=\"0 0 64 64\" fill=\"none\" role=\"img\" aria-label=\"Benchmarks monochrome icon\">\n  <polygon points=\"25,5 39,5 39,10 25,10\" fill=\"currentColor\"/>\n  <polygon points=\"32,5 39,5 39,10 32,10\" fill=\"currentColor\" fill-opacity=\"0.72\"/>\n  <polygon points=\"29,10 35,10 35,14 29,14\" fill=\"currentColor\" fill-opacity=\"0.52\"/>\n  <polygon points=\"23,14 41,14 37,22 27,22 18,31 18,41 10,45 10,27\" fill=\"currentColor\"/>\n  <polygon points=\"41,14 54,27 46,31 37,22\" fill=\"currentColor\" fill-opacity=\"0.72\"/>\n  <polygon points=\"54,27 54,45 41,58 23,58 27,50 37,50 46,41 46,31\" fill=\"currentColor\" fill-opacity=\"0.42\"/>\n  <polygon points=\"10,45 23,58 27,50 18,41\" fill=\"currentColor\" fill-opacity=\"0.52\"/>\n  <polygon points=\"30,34 42,24 43,25 34,38\" fill=\"currentColor\"/>\n  <polygon points=\"34,38 43,25 44,26 35,39\" fill=\"currentColor\" fill-opacity=\"0.62\"/>\n  <polygon points=\"32,31 37,36 27,36\" fill=\"currentColor\" fill-opacity=\"0.86\"/>\n  <polygon points=\"27,36 37,36 32,41\" fill=\"currentColor\" fill-opacity=\"0.32\"/>\n<\/svg>"},"reliability":{"sidebar":"<svg viewBox=\"0 0 64 64\" fill=\"none\" role=\"img\" aria-label=\"Reliability icon\">\n  <polygon points=\"18,7 32,7 32,19 21,30 9,30 9,16\" fill=\"#c4e8ff\"/>\n  <polygon points=\"32,7 46,7 55,16 55,30 43,30 32,19\" fill=\"#63bfff\"/>\n  <polygon points=\"9,30 21,30 32,42 32,58 14,43\" fill=\"#1c7ae4\"/>\n  <polygon points=\"43,30 55,30 50,43 32,58 32,42\" fill=\"#0f3f92\"/>\n  <polygon points=\"32,19 43,30 21,30\" fill=\"#9ed7ff\"/>\n  <polygon points=\"21,30 43,30 32,42\" fill=\"#389eff\"/>\n<\/svg>","emblem":"<svg viewBox=\"0 0 64 64\" fill=\"none\" role=\"img\" aria-label=\"GHNT Reliability emblem\">\n  <polygon points=\"20,3 44,3 42.5,6.5 21.5,6.5 6.5,21.5 6.5,42.5 3,44 3,20\" fill=\"#9ed7ff\"/>\n  <polygon points=\"44,3 61,20 57.5,21.5 42.5,6.5\" fill=\"#63bfff\"/>\n  <polygon points=\"61,20 61,44 44,61 20,61 21.5,57.5 42.5,57.5 57.5,42.5 57.5,21.5\" fill=\"#0f3f92\"/>\n  <polygon points=\"3,44 20,61 21.5,57.5 6.5,42.5\" fill=\"#1c7ae4\"/>\n  <polygon points=\"21.5,6.5 42.5,6.5 57.5,21.5 6.5,42.5 6.5,21.5\" fill=\"#13233e\"/>\n  <polygon points=\"57.5,21.5 57.5,42.5 42.5,57.5 21.5,57.5 6.5,42.5\" fill=\"#0c172b\"/>\n  <polygon points=\"23.32,16.5 32,16.5 32,23.94 25.18,30.76 17.74,30.76 17.74,22.08\" fill=\"#dff3ff\"/>\n  <polygon points=\"32,16.5 40.68,16.5 46.26,22.08 46.26,30.76 38.82,30.76 32,23.94\" fill=\"#63bfff\"/>\n  <polygon points=\"17.74,30.76 25.18,30.76 32,38.2 32,48.12 20.84,38.82\" fill=\"#1c7ae4\"/>\n  <polygon points=\"38.82,30.76 46.26,30.76 43.16,38.82 32,48.12 32,38.2\" fill=\"#0f3f92\"/>\n  <polygon points=\"32,23.94 38.82,30.76 25.18,30.76\" fill=\"#9ed7ff\"/>\n  <polygon points=\"25.18,30.76 38.82,30.76 32,38.2\" fill=\"#389eff\"/>\n<\/svg>","mono":"<svg viewBox=\"0 0 64 64\" fill=\"none\" role=\"img\" aria-label=\"Reliability monochrome icon\">\n  <polygon points=\"18,7 32,7 32,19 21,30 9,30 9,16\" fill=\"currentColor\"/>\n  <polygon points=\"32,7 46,7 55,16 55,30 43,30 32,19\" fill=\"currentColor\" fill-opacity=\"0.72\"/>\n  <polygon points=\"9,30 21,30 32,42 32,58 14,43\" fill=\"currentColor\" fill-opacity=\"0.52\"/>\n  <polygon points=\"43,30 55,30 50,43 32,58 32,42\" fill=\"currentColor\" fill-opacity=\"0.32\"/>\n  <polygon points=\"32,19 43,30 21,30\" fill=\"currentColor\" fill-opacity=\"0.86\"/>\n  <polygon points=\"21,30 43,30 32,42\" fill=\"currentColor\" fill-opacity=\"0.62\"/>\n<\/svg>"}},"contrast":{"dark":{"fg":16.32,"fg-2":11.25,"muted":6.21,"accent":7.8,"ok":9.58,"warn":9.89,"err":6.3,"cache":9.61,"border-ctrl":3.39},"light":{"fg":18.01,"fg-2":11.39,"muted":6.45,"accent":6.26,"ok":5.56,"warn":6.06,"err":5.69,"cache":5.9,"border-ctrl":3.65}}}</script>
+  <script>
+/* GHNT Crystal Liquid Glass — Pointer Specular Rim & Restrained 3D Physics
+ *
+ * Updates --mx / --my on [data-glass-specular] surfaces so the 1px Fresnel rim
+ * catches physical ice light near the pointer, and optionally applies subtle
+ * physical 3D perspective tilt (<= 3.5deg) on [data-glass-tilt] hero cards.
+ * Automatically disabled under prefers-reduced-motion or coarse touch pointers.
+ */
+(function () {
+  "use strict";
+
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const finePointer = window.matchMedia("(pointer: fine)");
+
+  function bindGlass(root) {
+    const scope = root || document;
+    const surfaces = scope.querySelectorAll("[data-glass-specular], [data-glass-tilt]");
+    surfaces.forEach((el) => {
+      if (el.dataset.ghntGlassBound === "1") return;
+      el.dataset.ghntGlassBound = "1";
+
+      const isTilt = el.hasAttribute("data-glass-tilt");
+      const maxTilt = Number(el.dataset.glassTilt) || 3.2;
+      let rafId = 0;
+      let lastEv = null;
+
+      function apply() {
+        rafId = 0;
+        if (!lastEv) return;
+        const rect = el.getBoundingClientRect();
+        const x = lastEv.clientX - rect.left;
+        const y = lastEv.clientY - rect.top;
+        el.style.setProperty("--mx", x.toFixed(1) + "px");
+        el.style.setProperty("--my", y.toFixed(1) + "px");
+        el.style.setProperty("--glint", "1");
+
+        if (isTilt && !reducedMotion.matches && finePointer.matches) {
+          const nx = (x / Math.max(rect.width, 1)) * 2 - 1;
+          const ny = (y / Math.max(rect.height, 1)) * 2 - 1;
+          const rx = (-ny * maxTilt).toFixed(2) + "deg";
+          const ry = (nx * maxTilt).toFixed(2) + "deg";
+          el.style.setProperty("--rx", rx);
+          el.style.setProperty("--ry", ry);
+        }
+      }
+
+      el.addEventListener("pointermove", (ev) => {
+        if (!finePointer.matches) return;
+        lastEv = ev;
+        if (!rafId) rafId = requestAnimationFrame(apply);
+      });
+
+      el.addEventListener("pointerleave", () => {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        lastEv = null;
+        el.style.setProperty("--mx", "-999px");
+        el.style.setProperty("--my", "-999px");
+        el.style.setProperty("--glint", "0.45");
+        if (isTilt) {
+          el.style.setProperty("--rx", "0deg");
+          el.style.setProperty("--ry", "0deg");
+        }
+      });
+    });
+  }
+
+  window.GHNTGlass = { bind: bindGlass };
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => bindGlass(document));
+  } else {
+    bindGlass(document);
+  }
+})();
+
+  </script>
+  <script>
+    (function () {
+      const DATA = JSON.parse(document.getElementById("ghnt-brand-data").textContent);
+      const SIDEBAR_GROUPS = [
+        ["overview", "trends", "explore"],
+        ["logs", "cache", "compare", "bench", "reliability"]
+      ];
+      const STAGE_DATA = {
+        overview: {
+          kpis: [
+            ["Total tokens", "4.82M", "+8.4% ↑", "ok"],
+            ["Median decode", "142.8 t/s", "+3.2% ↑", "ok"],
+            ["Cache hit rate", "86.4%", "2.1M cached", "accent"],
+            ["Error rate", "0.18%", "3 failed", "err"]
+          ],
+          chartTitle: "Aggregate decode speed",
+          unit: "tokens/s",
+          pts: [118, 124, 121, 134, 139, 136, 145, 142, 148, 141, 146, 143]
+        },
+        trends: {
+          kpis: [
+            ["7d throughput", "138.4 t/s", "+11.2% ↑", "ok"],
+            ["Median TTFT", "0.34 s", "-14.0% ↓", "ok"],
+            ["Daily volume", "690K", "tokens", "accent"],
+            ["Peak hour", "15:00", "UTC", "accent"]
+          ],
+          chartTitle: "7-day decode trend",
+          unit: "tokens/s",
+          pts: [104, 108, 115, 112, 121, 127, 125, 133, 135, 139, 141, 144]
+        },
+        explore: {
+          kpis: [
+            ["Active models", "4", "2 engines", "accent"],
+            ["Harnesses", "3", "Claude Code OpenCode Codex", "accent"],
+            ["Matching rows", "1,482", "last 24h", "accent"],
+            ["Avg prompt", "3,240", "tokens", "ok"]
+          ],
+          chartTitle: "Filtered prompt length distribution",
+          unit: "tokens",
+          pts: [1800, 2400, 2100, 3200, 2900, 3800, 3400, 4100, 3600, 3100, 3500, 3240]
+        },
+        logs: {
+          kpis: [
+            ["Captured requests", "1,482", "200 OK 99.8%", "ok"],
+            ["Median duration", "1.84 s", "p95 5.42 s", "accent"],
+            ["Decode p50", "142.8 t/s", "llama.cpp engine", "ok"],
+            ["Est. cloud eq.", "$4.18", "local $0.00", "accent"]
+          ],
+          chartTitle: "Request latency by 5m bucket",
+          unit: "seconds",
+          pts: [1.6, 1.9, 1.7, 2.2, 1.8, 1.5, 2.4, 1.9, 1.7, 1.8, 1.6, 1.84]
+        },
+        cache: {
+          kpis: [
+            ["Prefix hit rate", "86.4%", "+6.1% ↑", "ok"],
+            ["Cached tokens", "2.14M", "saved prefill", "accent"],
+            ["KV allocation", "4.6 GiB", "of 24.0 GiB", "accent"],
+            ["Time saved", "18m 42s", "last 24h", "ok"]
+          ],
+          chartTitle: "Prefix cache hit ratio",
+          unit: "percent",
+          pts: [72, 76, 81, 79, 84, 88, 86, 90, 89, 85, 87, 86.4]
+        },
+        compare: {
+          kpis: [
+            ["Qwen3 32B Q4", "142.8 t/s", "llama.cpp", "accent"],
+            ["Llama 3.2 8B Q8", "215.0 t/s", "Ollama", "ok"],
+            ["Speed ratio", "1.51x", "fast vs main", "accent"],
+            ["VRAM delta", "-10.2 GiB", "8.2 vs 18.4", "ok"]
+          ],
+          chartTitle: "Throughput comparison across runs",
+          unit: "tokens/s",
+          pts: [138, 141, 140, 144, 143, 142, 145, 143, 141, 144, 143, 142.8]
+        },
+        bench: {
+          kpis: [
+            ["Best decode", "215.0 t/s", "Llama 3.2 8B Q8", "ok"],
+            ["Best prefill", "3,420 t/s", "Qwen3 32B Q4", "accent"],
+            ["Runs logged", "18", "standardized", "accent"],
+            ["Avg TTFT", "0.28 s", "context 4K", "ok"]
+          ],
+          chartTitle: "Benchmark decode across context depths",
+          unit: "tokens/s",
+          pts: [215, 212, 206, 198, 191, 184, 176, 169, 161, 154, 148, 143]
+        },
+        reliability: {
+          kpis: [
+            ["Open alerts", "5", "action required", "err"],
+            ["Availability", "99.82%", "last 24h", "ok"],
+            ["5xx responses", "3", "upstream 503", "err"],
+            ["Stream aborts", "2", "client disconnect", "err"]
+          ],
+          chartTitle: "Non-200 status count per hour",
+          unit: "errors",
+          pts: [0, 0, 1, 0, 0, 0, 2, 0, 1, 0, 0, 1]
+        }
+      };
+
+      let activeNav = "logs";
+      let sbMode = "crystal";
+      let logoVariant = "sidebar";
+      let toastTimer = null;
+
+      function toast(msg) {
+        const el = document.getElementById("toast");
+        el.textContent = msg;
+        el.classList.add("is-shown");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove("is-shown"), 1600);
+      }
+
+      function copyText(text, label) {
+        if (navigator.clipboard) {
+          navigator.clipboard.writeText(text).then(() => toast("Copied " + label)).catch(() => {});
+        }
+      }
+
+      function currentThemeName() {
+        const content = document.querySelector('meta[name="color-scheme"]').content;
+        if (content === "dark" || content === "light") return content;
+        return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      }
+
+      function applyScheme(mode) {
+        const meta = document.querySelector('meta[name="color-scheme"]');
+        if (mode === "system") {
+          meta.content = "light dark";
+          try { localStorage.removeItem("ghnt-color-scheme"); } catch (e) {}
+        } else {
+          meta.content = mode;
+          try { localStorage.setItem("ghnt-color-scheme", mode); } catch (e) {}
+        }
+        document.querySelectorAll("[data-scheme]").forEach((btn) => {
+          btn.setAttribute("aria-pressed", String(btn.dataset.scheme === mode));
+        });
+        renderThemeSwatches();
+      }
+
+      function renderSidebar() {
+        const host = document.getElementById("sidebar-list");
+        host.innerHTML = "";
+        SIDEBAR_GROUPS.forEach((group, gIdx) => {
+          if (gIdx > 0) {
+            const sep = document.createElement("div");
+            sep.className = "nav-sep";
+            host.appendChild(sep);
+          }
+          group.forEach((id) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            const isAct = id === activeNav;
+            btn.className = isAct ? "nav-item ghnt-glass-pill ghnt-sheen" : "nav-item";
+            if (isAct) {
+              btn.setAttribute("aria-current", "page");
+              btn.setAttribute("data-glass-specular", "");
+            }
+            const iconKey = sbMode === "mono-active" && !isAct ? "mono" : "sidebar";
+            const badgeHtml = id === "reliability" ? '<span class="nav-badge">5</span>' : "";
+            btn.innerHTML =
+              '<span class="nav-icon">' + DATA.svgs[id][iconKey] + "</span>" +
+              '<span class="nav-label">' + DATA.markLabels[id] + "</span>" +
+              badgeHtml;
+            btn.addEventListener("click", () => {
+              activeNav = id;
+              renderSidebar();
+              renderStage();
+            });
+            host.appendChild(btn);
+          });
+        });
+        if (window.GHNTGlass) window.GHNTGlass.bind(host);
+      }
+
+      function renderStage() {
+        const spec = STAGE_DATA[activeNav];
+        document.getElementById("stage-icon").innerHTML = DATA.svgs[activeNav].emblem;
+        document.getElementById("stage-title").textContent = DATA.markLabels[activeNav];
+        const kpis = document.getElementById("stage-kpis");
+        kpis.innerHTML = spec.kpis.map(([lbl, val, delta, cls]) => {
+          const dcls = cls === "err" ? " is-err" : (cls === "accent" ? " is-accent" : "");
+          return (
+            '<div class="kpi ghnt-glass" data-glass-specular>' +
+            '<span class="kpi-label">' + lbl + "</span>" +
+            '<span class="kpi-val">' + val + "</span>" +
+            '<span class="kpi-delta' + dcls + '">' + delta + "</span>" +
+            "</div>"
+          );
+        }).join("");
+        if (window.GHNTGlass) window.GHNTGlass.bind(kpis);
+
+        document.getElementById("chart-title").textContent = spec.chartTitle;
+        document.getElementById("chart-unit").textContent = spec.unit;
+
+        const svg = document.getElementById("stage-chart");
+        const W = 760, H = 156, padL = 44, padR = 16, padT = 14, padB = 26;
+        const pts = spec.pts;
+        const minV = Math.min(...pts) * 0.9;
+        const maxV = Math.max(...pts) * 1.08 || 1;
+        const span = Math.max(maxV - minV, 1e-6);
+        const coords = pts.map((v, i) => [
+          padL + (i / (pts.length - 1)) * (W - padL - padR),
+          padT + (1 - (v - minV) / span) * (H - padT - padB)
+        ]);
+        const strokeCol = activeNav === "reliability" ? "var(--err)" : "var(--accent)";
+        const gridLines = [0, 0.5, 1].map((t) => {
+          const y = padT + t * (H - padT - padB);
+          const val = maxV - t * span;
+          const lbl = val >= 100 ? Math.round(val) : val.toFixed(1);
+          return (
+            '<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + y.toFixed(1) + '" stroke="var(--border-soft)" stroke-width="1"/>' +
+            '<text x="' + (padL - 8) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="end" fill="var(--muted)" font-family="var(--font-display)" font-size="11">' + lbl + "</text>"
+          );
+        }).join("");
+        const poly = coords.map(([x, y]) => x.toFixed(1) + "," + y.toFixed(1)).join(" ");
+        const squares = coords.map(([x, y]) =>
+          '<rect x="' + (x - 3.5).toFixed(1) + '" y="' + (y - 3.5).toFixed(1) + '" width="7" height="7" fill="' + strokeCol + '"/>'
+        ).join("");
+        svg.innerHTML =
+          gridLines +
+          '<polyline points="' + poly + '" fill="none" stroke="' + strokeCol + '" stroke-width="2" stroke-linejoin="miter"/>' +
+          squares;
+      }
+
+      function renderGlyphs() {
+        const chars = "GHNT0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.,:;+-=*/%€$°×÷≠≤≥↑↓→←ΔμÄÖÜäöüß";
+        const host = document.getElementById("glyph-grid");
+        host.innerHTML = [...chars].map((ch) => '<div class="glyph-cell">' + ch + "</div>").join("");
+      }
+
+      function renderCrystalSwatches() {
+        const host = document.getElementById("crystal-swatches");
+        const crystal = DATA.tokens.palette.crystal;
+        host.innerHTML = Object.entries(crystal).map(([name, info]) => {
+          const darkInk = ["ice-100", "ice-200", "crystal-300", "crystal-400"].includes(name);
+          const ink = darkInk ? "#07111e" : "#eef6ff";
+          return (
+            '<button type="button" class="swatch ghnt-glass" data-glass-specular data-copy="' + info.hex + '" data-label="' + name + '">' +
+            '<div class="swatch-chip" style="background:' + info.hex + ';color:' + ink + '">' + info.hex + "</div>" +
+            '<div class="swatch-meta">' +
+            '<span class="swatch-name">' + name + "</span>" +
+            '<span class="swatch-code">' + info.role + "</span>" +
+            "</div></button>"
+          );
+        }).join("");
+        host.querySelectorAll("[data-copy]").forEach((el) => {
+          el.addEventListener("click", () => copyText(el.dataset.copy, el.dataset.label));
+        });
+        if (window.GHNTGlass) window.GHNTGlass.bind(host);
+      }
+
+      function renderThemeSwatches() {
+        const mode = currentThemeName();
+        const pal = DATA.tokens.palette[mode];
+        const cr = DATA.contrast[mode];
+        const keys = ["bg", "surface", "surface-2", "fg", "fg-2", "muted", "accent", "ok", "warn", "err", "cache", "border-ctrl"];
+        const host = document.getElementById("theme-swatches");
+        host.innerHTML = keys.map((k) => {
+          const hex = pal[k];
+          const ratio = cr[k] ? cr[k].toFixed(2) + ":1" : mode;
+          const isLightChip = (mode === "light" && ["bg", "surface", "surface-2"].includes(k)) ||
+            (mode === "dark" && ["fg", "fg-2", "accent", "ok", "warn", "err", "cache"].includes(k));
+          const ink = isLightChip ? "#07111e" : "#eef6ff";
+          return (
+            '<button type="button" class="swatch ghnt-glass" data-glass-specular data-copy="' + hex + '" data-label="--ghnt-' + k + '">' +
+            '<div class="swatch-chip" style="background:' + hex + ';color:' + ink + '">' + ratio + "</div>" +
+            '<div class="swatch-meta">' +
+            '<span class="swatch-name">--ghnt-' + k + "</span>" +
+            '<span class="swatch-code">' + hex + "</span>" +
+            "</div></button>"
+          );
+        }).join("");
+        host.querySelectorAll("[data-copy]").forEach((el) => {
+          el.addEventListener("click", () => copyText(el.dataset.copy, el.dataset.label));
+        });
+        if (window.GHNTGlass) window.GHNTGlass.bind(host);
+      }
+
+      function renderLogos() {
+        const host = document.getElementById("logo-grid");
+        host.innerHTML = DATA.markIds.map((id) => {
+          const svg = DATA.svgs[id][logoVariant];
+          return (
+            '<div class="logo-card ghnt-glass ghnt-sheen" data-glass-specular>' +
+            '<div class="logo-preview">' +
+            '<div class="lg">' + svg + "</div>" +
+            '<div class="sm" title="20px sidebar scale">' + svg + "</div>" +
+            "</div>" +
+            '<div class="logo-foot">' +
+            '<span class="logo-name">' + DATA.markLabels[id] + "</span>" +
+            '<button type="button" class="btn-copy" data-svg-id="' + id + '">Copy SVG</button>' +
+            "</div>" +
+            '<span class="logo-motif">' + DATA.markMotifs[id] + "</span>" +
+            "</div>"
+          );
+        }).join("");
+        host.querySelectorAll("[data-svg-id]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const id = btn.dataset.svgId;
+            const ns = "http" + "://www.w3.org/2000/svg";
+            const standalone = DATA.svgs[id][logoVariant].replace("<svg ", '<svg xmlns="' + ns + '" ');
+            copyText(standalone, DATA.markLabels[id] + " SVG");
+          });
+        });
+        if (window.GHNTGlass) window.GHNTGlass.bind(host);
+      }
+
+      document.querySelectorAll("[data-scheme]").forEach((btn) => {
+        btn.addEventListener("click", () => applyScheme(btn.dataset.scheme));
+      });
+      const stored = (() => { try { return localStorage.getItem("ghnt-color-scheme"); } catch (e) { return null; } })();
+      applyScheme(stored === "light" || stored === "dark" ? stored : "system");
+
+      document.querySelectorAll("[data-glass-mode]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const m = btn.dataset.glassMode;
+          document.documentElement.setAttribute("data-glass", m);
+          document.querySelectorAll("[data-glass-mode]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+        });
+      });
+
+      document.querySelectorAll("[data-sbmode]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          sbMode = btn.dataset.sbmode;
+          document.querySelectorAll("[data-sbmode]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+          renderSidebar();
+        });
+      });
+
+      document.querySelectorAll("[data-variant]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          logoVariant = btn.dataset.variant;
+          document.querySelectorAll("[data-variant]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+          renderLogos();
+        });
+      });
+
+      document.querySelectorAll("[data-dock]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const id = btn.dataset.dock;
+          document.querySelectorAll("[data-dock]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+          document.getElementById("dock-readout").textContent = DATA.markLabels[id];
+        });
+      });
+
+      document.getElementById("btn-sheen-demo").addEventListener("click", () => {
+        activeNav = "logs";
+        renderSidebar();
+        renderStage();
+        document.getElementById("preview").scrollIntoView({ behavior: "smooth" });
+      });
+
+      const tester = document.getElementById("type-tester");
+      const sizeInput = document.getElementById("type-size");
+      const sizeVal = document.getElementById("type-size-val");
+      document.querySelectorAll("[data-weight]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          tester.style.fontWeight = btn.dataset.weight;
+          document.querySelectorAll("[data-weight]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+        });
+      });
+      sizeInput.addEventListener("input", () => {
+        tester.style.fontSize = sizeInput.value + "px";
+        sizeVal.textContent = sizeInput.value + "px";
+      });
+
+      window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+        if (document.querySelector('meta[name="color-scheme"]').content === "light dark") {
+          renderThemeSwatches();
+        }
+      });
+
+      renderSidebar();
+      renderStage();
+      renderGlyphs();
+      renderCrystalSwatches();
+      renderThemeSwatches();
+      renderLogos();
+      if (window.GHNTGlass) window.GHNTGlass.bind(document);
+    })();
+  </script>
+</body>
+</html>

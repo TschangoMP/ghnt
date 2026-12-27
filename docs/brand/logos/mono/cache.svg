@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="Cache monochrome icon">
+  <polygon points="32,7 32,27 8,17" fill="currentColor"/>
+  <polygon points="32,7 56,17 32,27" fill="currentColor" fill-opacity="0.86"/>
+  <polygon points="8,17 32,27 32,34 8,24" fill="currentColor" fill-opacity="0.62"/>
+  <polygon points="32,27 56,17 56,24 32,34" fill="currentColor" fill-opacity="0.42"/>
+  <polygon points="8,30 32,40 32,46 8,36" fill="currentColor" fill-opacity="0.72"/>
+  <polygon points="32,40 56,30 56,36 32,46" fill="currentColor" fill-opacity="0.52"/>
+  <polygon points="8,42 32,52 32,58 8,48" fill="currentColor" fill-opacity="0.52"/>
+  <polygon points="32,52 56,42 56,48 32,58" fill="currentColor" fill-opacity="0.32"/>
+</svg>

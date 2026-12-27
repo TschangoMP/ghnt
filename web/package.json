@@ -1,0 +1,22 @@
+{
+  "name": "ghnt-web",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build:live": "vite build",
+    "build:export": "vite build --config vite.export.config.js",
+    "build": "npm run build:live && npm run build:export",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "uplot": "1.6.32"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "5.1.1",
+    "svelte": "5.63.0",
+    "vite": "6.4.6",
+    "vite-plugin-singlefile": "2.3.4"
+  }
+}

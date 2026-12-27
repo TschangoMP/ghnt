@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="Overview icon">
+  <polygon points="13,33 19,39 13,41 7,39" fill="#c4e8ff"/>
+  <polygon points="7,39 13,41 13,56 7,56" fill="#9ed7ff"/>
+  <polygon points="13,41 19,39 19,56 13,56" fill="#1c7ae4"/>
+  <polygon points="32,21 39,28 32,30 25,28" fill="#c4e8ff"/>
+  <polygon points="25,28 32,30 32,56 25,56" fill="#63bfff"/>
+  <polygon points="32,30 39,28 39,56 32,56" fill="#1358be"/>
+  <polygon points="51,8 57,15 51,18 45,15" fill="#c4e8ff"/>
+  <polygon points="45,15 51,18 51,56 45,56" fill="#9ed7ff"/>
+  <polygon points="51,18 57,15 57,56 51,56" fill="#0f3f92"/>
+</svg>

@@ -1,0 +1,41 @@
+[build-system]
+requires = ["maturin>=1.7,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "ghnt"
+dynamic = ["version"]
+description = "Observability and benchmarking dashboard for local and hybrid LLMs."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.8"
+keywords = ["llm", "observability", "local-llm", "ollama", "llama-cpp", "vllm", "claude-code", "benchmark", "gpu", "dashboard", "opentelemetry", "mcp", "rust"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Environment :: Web Environment",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: MacOS",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Rust",
+  "Topic :: System :: Monitoring",
+]
+
+[project.urls]
+Homepage = "https://github.com/TschangoMP/ghnt"
+Repository = "https://github.com/TschangoMP/ghnt"
+Issues = "https://github.com/TschangoMP/ghnt/issues"
+
+[tool.maturin]
+bindings = "bin"
+manifest-path = "crates/ghnt/Cargo.toml"
+strip = true
+locked = true
+include = [
+  { path = "LICENSE", format = ["sdist", "wheel"] },
+  { path = "THIRD_PARTY_NOTICES.md", format = ["sdist", "wheel"] },
+  { path = "README.md", format = ["sdist", "wheel"] },
+  { path = "crates/ghnt/web-dist/**/*", format = "sdist" },
+]

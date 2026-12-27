@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="GHNT Cache emblem">
+  <polygon points="20,3 44,3 42.5,6.5 21.5,6.5 6.5,21.5 6.5,42.5 3,44 3,20" fill="#9ed7ff"/>
+  <polygon points="44,3 61,20 57.5,21.5 42.5,6.5" fill="#63bfff"/>
+  <polygon points="61,20 61,44 44,61 20,61 21.5,57.5 42.5,57.5 57.5,42.5 57.5,21.5" fill="#0f3f92"/>
+  <polygon points="3,44 20,61 21.5,57.5 6.5,42.5" fill="#1c7ae4"/>
+  <polygon points="21.5,6.5 42.5,6.5 57.5,21.5 6.5,42.5 6.5,21.5" fill="#13233e"/>
+  <polygon points="57.5,21.5 57.5,42.5 42.5,57.5 21.5,57.5 6.5,42.5" fill="#0c172b"/>
+  <polygon points="32,16.5 32,28.9 17.12,22.7" fill="#dff3ff"/>
+  <polygon points="32,16.5 46.88,22.7 32,28.9" fill="#9ed7ff"/>
+  <polygon points="17.12,22.7 32,28.9 32,33.24 17.12,27.04" fill="#389eff"/>
+  <polygon points="32,28.9 46.88,22.7 46.88,27.04 32,33.24" fill="#1358be"/>
+  <polygon points="17.12,30.76 32,36.96 32,40.68 17.12,34.48" fill="#63bfff"/>
+  <polygon points="32,36.96 46.88,30.76 46.88,34.48 32,40.68" fill="#1c7ae4"/>
+  <polygon points="17.12,38.2 32,44.4 32,48.12 17.12,41.92" fill="#1c7ae4"/>
+  <polygon points="32,44.4 46.88,38.2 46.88,41.92 32,48.12" fill="#0f3f92"/>
+</svg>

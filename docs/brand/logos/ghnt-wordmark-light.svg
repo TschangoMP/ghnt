@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 264 64" fill="none" role="img" aria-label="GHNT logo">
+  <g>
+    <polygon points="20,3 44,3 42.5,6.5 21.5,6.5 6.5,21.5 6.5,42.5 3,44 3,20" fill="#9ed7ff"/>
+    <polygon points="44,3 61,20 57.5,21.5 42.5,6.5" fill="#63bfff"/>
+    <polygon points="61,20 61,44 44,61 20,61 21.5,57.5 42.5,57.5 57.5,42.5 57.5,21.5" fill="#0f3f92"/>
+    <polygon points="3,44 20,61 21.5,57.5 6.5,42.5" fill="#1c7ae4"/>
+    <polygon points="21.5,6.5 42.5,6.5 57.5,21.5 6.5,42.5 6.5,21.5" fill="#13233e"/>
+    <polygon points="57.5,21.5 57.5,42.5 42.5,57.5 21.5,57.5 6.5,42.5" fill="#0c172b"/>
+    <polygon points="32,14.84 32,23.42 23.42,32 14.84,32" fill="#dff3ff"/>
+    <polygon points="32,14.84 49.16,32 40.58,32 32,23.42" fill="#63bfff"/>
+    <polygon points="14.84,32 23.42,32 32,40.58 32,49.16" fill="#1c7ae4"/>
+    <polygon points="49.16,32 32,49.16 32,40.58 40.58,32" fill="#0f3f92"/>
+    <polygon points="32,23.42 40.58,32 23.42,32" fill="#9ed7ff"/>
+    <polygon points="23.42,32 40.58,32 32,40.58" fill="#389eff"/>
+  </g>
+  <g fill="#0c1726" transform="translate(80, 12)">
+    <path d="M35 12H27V7L23 3H11L7 7V33L11 37H23L27 33V24H17V18H35V33L28 40H7L0 33V7L7 0H28L35 7V12Z"/>
+    <path d="M45 0H53V16H69V0H77V40H69V23H53V40H45V0Z"/>
+    <path d="M88 0H98L113 27V0H121V40H111L96 13V40H88V0Z"/>
+    <path d="M131 0H167V7H153V40H145V7H131V0Z"/>
+  </g>
+</svg>

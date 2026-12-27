@@ -1,0 +1,5 @@
+# Keep compiled/embedded frontend bundles out of PR diffs and Linguist stats
+# so GitHub classifies GHNT accurately as Rust and reviewers spot source edits cleanly.
+crates/ghnt/web-dist/** linguist-generated=true
+web/package-lock.json linguist-generated=true
+Cargo.lock linguist-generated=true

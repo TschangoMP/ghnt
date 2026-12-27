@@ -1,0 +1,330 @@
+/* GHNT Crystal Liquid Glass Material System
+ *
+ * Optical principles (Apple Liquid Glass / visionOS restraint + GHNT gahnite crystal DNA):
+ *   - Pure glacial ice and gahnite blue optics (no neon magenta/purple, no sparkle particles).
+ *   - Multi-layer frosted translucency over subtle cold-mineral depth field.
+ *   - 1px masked Fresnel specular rim catching 135-deg directional light + live pointer highlight.
+ *   - Diagonal crystal sheen sweep on hover/focus (compositor-only transform/opacity).
+ *   - Full accessibility fallbacks: prefers-reduced-transparency, prefers-reduced-motion, forced-colors.
+ */
+
+:root {
+  --in-oklab: ;
+
+  /* Light mode — Glacial Ice Glass */
+  --ghnt-glass-bg: rgba(255, 255, 255, 0.68);
+  --ghnt-glass-bg-elev: rgba(255, 255, 255, 0.78);
+  --ghnt-glass-bg-pill: rgba(220, 236, 252, 0.76);
+  --ghnt-glass-blur: 18px;
+  --ghnt-glass-sat: 155%;
+  --ghnt-glass-rim-hi: rgba(255, 255, 255, 0.92);
+  --ghnt-glass-rim-mid: rgba(19, 92, 196, 0.22);
+  --ghnt-glass-rim-lo: rgba(19, 92, 196, 0.09);
+  --ghnt-glass-rim-oppose: rgba(99, 191, 255, 0.45);
+  --ghnt-glass-spec: rgba(255, 255, 255, 0.72);
+  --ghnt-glass-spec-tint: rgba(56, 158, 255, 0.28);
+  --ghnt-glass-inset-top: rgba(255, 255, 255, 0.85);
+  --ghnt-glass-inset-bot: rgba(15, 63, 146, 0.10);
+  --ghnt-glass-shadow:
+    0 1px 2px rgba(12, 23, 38, 0.06),
+    0 10px 28px -8px rgba(15, 63, 146, 0.14),
+    inset 0 1px 0 var(--ghnt-glass-inset-top),
+    inset 0 -1px 0 var(--ghnt-glass-inset-bot);
+  --ghnt-glass-shadow-elev:
+    0 2px 6px rgba(12, 23, 38, 0.08),
+    0 20px 44px -12px rgba(15, 63, 146, 0.20),
+    inset 0 1px 0 var(--ghnt-glass-inset-top),
+    inset 0 -1px 0 var(--ghnt-glass-inset-bot);
+  --ghnt-ambient-a: rgba(99, 191, 255, 0.22);
+  --ghnt-ambient-b: rgba(19, 92, 196, 0.12);
+}
+
+@supports (background: linear-gradient(in oklab, white, black)) {
+  :root {
+    --in-oklab: in oklab;
+  }
+}
+
+:root[data-theme="dark"],
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  --ghnt-glass-bg: rgba(16, 24, 38, 0.64);
+  --ghnt-glass-bg-elev: rgba(20, 31, 49, 0.72);
+  --ghnt-glass-bg-pill: rgba(28, 49, 80, 0.66);
+  --ghnt-glass-blur: 22px;
+  --ghnt-glass-sat: 170%;
+  --ghnt-glass-rim-hi: rgba(223, 243, 255, 0.56);
+  --ghnt-glass-rim-mid: rgba(158, 215, 255, 0.18);
+  --ghnt-glass-rim-lo: rgba(158, 215, 255, 0.06);
+  --ghnt-glass-rim-oppose: rgba(76, 179, 255, 0.36);
+  --ghnt-glass-spec: rgba(223, 243, 255, 0.88);
+  --ghnt-glass-spec-tint: rgba(76, 179, 255, 0.34);
+  --ghnt-glass-inset-top: rgba(223, 243, 255, 0.22);
+  --ghnt-glass-inset-bot: rgba(5, 10, 20, 0.62);
+  --ghnt-glass-shadow:
+    0 1px 2px rgba(2, 6, 14, 0.45),
+    0 12px 32px -10px rgba(2, 8, 20, 0.64),
+    inset 0 1px 0 var(--ghnt-glass-inset-top),
+    inset 0 -1px 0 var(--ghnt-glass-inset-bot);
+  --ghnt-glass-shadow-elev:
+    0 4px 12px rgba(2, 6, 14, 0.52),
+    0 24px 56px -14px rgba(2, 8, 22, 0.76),
+    inset 0 1px 0 var(--ghnt-glass-inset-top),
+    inset 0 -1px 0 var(--ghnt-glass-inset-bot);
+  --ghnt-ambient-a: rgba(56, 158, 255, 0.14);
+  --ghnt-ambient-b: rgba(19, 88, 190, 0.18);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not(:has(> head > meta[name="color-scheme"][content="light"])) {
+    --ghnt-glass-bg: rgba(16, 24, 38, 0.64);
+    --ghnt-glass-bg-elev: rgba(20, 31, 49, 0.72);
+    --ghnt-glass-bg-pill: rgba(28, 49, 80, 0.66);
+    --ghnt-glass-blur: 22px;
+    --ghnt-glass-sat: 170%;
+    --ghnt-glass-rim-hi: rgba(223, 243, 255, 0.56);
+    --ghnt-glass-rim-mid: rgba(158, 215, 255, 0.18);
+    --ghnt-glass-rim-lo: rgba(158, 215, 255, 0.06);
+    --ghnt-glass-rim-oppose: rgba(76, 179, 255, 0.36);
+    --ghnt-glass-spec: rgba(223, 243, 255, 0.88);
+    --ghnt-glass-spec-tint: rgba(76, 179, 255, 0.34);
+    --ghnt-glass-inset-top: rgba(223, 243, 255, 0.22);
+    --ghnt-glass-inset-bot: rgba(5, 10, 20, 0.62);
+    --ghnt-glass-shadow:
+      0 1px 2px rgba(2, 6, 14, 0.45),
+      0 12px 32px -10px rgba(2, 8, 20, 0.64),
+      inset 0 1px 0 var(--ghnt-glass-inset-top),
+      inset 0 -1px 0 var(--ghnt-glass-inset-bot);
+    --ghnt-glass-shadow-elev:
+      0 4px 12px rgba(2, 6, 14, 0.52),
+      0 24px 56px -14px rgba(2, 8, 22, 0.76),
+      inset 0 1px 0 var(--ghnt-glass-inset-top),
+      inset 0 -1px 0 var(--ghnt-glass-inset-bot);
+    --ghnt-ambient-a: rgba(56, 158, 255, 0.14);
+    --ghnt-ambient-b: rgba(19, 88, 190, 0.18);
+  }
+}
+
+/* Cold mineral light field — gives translucent glass subtle optical depth to refract */
+.ghnt-mineral-canvas {
+  background-color: var(--ghnt-bg, #0b1018);
+  background-image:
+    radial-gradient(62rem 36rem at 14% -6%, var(--ghnt-ambient-a), transparent 68%),
+    radial-gradient(50rem 32rem at 88% 12%, var(--ghnt-ambient-b), transparent 66%),
+    radial-gradient(44rem 28rem at 52% 104%, var(--ghnt-ambient-a), transparent 70%);
+  background-attachment: fixed;
+}
+
+/* Core Liquid Glass Surface */
+.ghnt-glass,
+.ghnt-glass-elevated,
+.ghnt-glass-pill {
+  position: relative;
+  isolation: isolate;
+  background: var(--ghnt-glass-bg);
+  backdrop-filter: blur(var(--ghnt-glass-blur)) saturate(var(--ghnt-glass-sat));
+  -webkit-backdrop-filter: blur(var(--ghnt-glass-blur)) saturate(var(--ghnt-glass-sat));
+  box-shadow: var(--ghnt-glass-shadow);
+  transition:
+    background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ghnt-glass-elevated {
+  background: var(--ghnt-glass-bg-elev);
+  box-shadow: var(--ghnt-glass-shadow-elev);
+}
+
+.ghnt-glass-pill {
+  background: var(--ghnt-glass-bg-pill);
+}
+
+/* 1px Optical Fresnel Specular Rim (directional 135-deg + opposing corner caustic + pointer light) */
+.ghnt-glass::before,
+.ghnt-glass-elevated::before,
+.ghnt-glass-pill::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 2;
+  background:
+    radial-gradient(
+      240px circle at var(--mx, -999px) var(--my, -999px),
+      var(--ghnt-glass-spec) 0%,
+      var(--ghnt-glass-spec-tint) 36%,
+      transparent 72%
+    ),
+    linear-gradient(
+      135deg var(--in-oklab),
+      var(--ghnt-glass-rim-hi) 0%,
+      var(--ghnt-glass-rim-mid) 22%,
+      var(--ghnt-glass-rim-lo) 52%,
+      var(--ghnt-glass-rim-oppose) 100%
+    );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+/* Interactive diagonal crystal sheen sweep (compositor-only transform + opacity) */
+.ghnt-sheen {
+  overflow: hidden;
+}
+
+.ghnt-sheen::after {
+  content: "";
+  position: absolute;
+  inset: -40% -60%;
+  pointer-events: none;
+  z-index: 1;
+  background: linear-gradient(
+    114deg var(--in-oklab),
+    transparent 42%,
+    rgba(223, 243, 255, 0.08) 47.5%,
+    rgba(255, 255, 255, 0.22) 50%,
+    rgba(158, 215, 255, 0.07) 52.5%,
+    transparent 58%
+  );
+  transform: translate3d(-44%, 0, 0);
+  opacity: 0;
+  transition:
+    transform 620ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 260ms ease-out;
+}
+
+.ghnt-sheen:hover::after,
+.ghnt-sheen:focus-visible::after {
+  transform: translate3d(42%, 0, 0);
+  opacity: 1;
+}
+
+/* Tactile 3D Crystal Card (restrained physical tilt <= 3.5deg, Apple TV / visionOS weight) */
+.ghnt-crystal-card {
+  transform: perspective(960px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.ghnt-crystal-card-glint {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+  background: radial-gradient(
+    360px circle at var(--mx, 22%) var(--my, 18%),
+    rgba(223, 243, 255, 0.13) 0%,
+    rgba(76, 179, 255, 0.06) 36%,
+    transparent 70%
+  );
+  opacity: var(--glint, 0.45);
+  transition: opacity 240ms ease-out;
+}
+
+/* Liquid Glass primary crystal button */
+.ghnt-glass-btn {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border: 0;
+  border-radius: 5px;
+  padding: 0.5rem 1rem;
+  min-block-size: 2.25rem;
+  font-weight: 600;
+  cursor: pointer;
+  color: #ffffff;
+  background: linear-gradient(135deg var(--in-oklab), #1b6cd4 0%, #1048a2 100%);
+  box-shadow:
+    0 2px 8px rgba(19, 88, 190, 0.36),
+    inset 0 1px 0 rgba(223, 243, 255, 0.58),
+    inset 0 -1px 0 rgba(10, 32, 76, 0.5);
+  transition: transform 140ms ease-out, box-shadow 180ms ease-out, filter 180ms ease-out;
+}
+
+.ghnt-glass-btn:hover {
+  filter: brightness(1.07);
+  box-shadow:
+    0 4px 16px rgba(56, 158, 255, 0.42),
+    inset 0 1px 0 rgba(235, 248, 255, 0.72),
+    inset 0 -1px 0 rgba(10, 32, 76, 0.45);
+}
+
+.ghnt-glass-btn:active {
+  transform: scale(0.975);
+}
+
+/* Accessibility: Reduced Transparency (Apple-grade opaque crisp fallback) */
+@media (prefers-reduced-transparency: reduce) {
+  .ghnt-glass,
+  .ghnt-glass-elevated,
+  .ghnt-glass-pill {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: var(--ghnt-surface, #111824);
+  }
+  .ghnt-glass-pill {
+    background: var(--ghnt-surface-2, #172132);
+  }
+}
+
+/* Explicit toggle hook for Solid / Reduced Transparency preview */
+:root[data-glass="solid"] .ghnt-glass,
+:root[data-glass="solid"] .ghnt-glass-elevated,
+:root[data-glass="solid"] .ghnt-glass-pill {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: var(--surface, var(--ghnt-surface, #111824));
+}
+
+:root[data-glass="solid"] .ghnt-glass-pill {
+  background: var(--active-bg, var(--surface-2, #172132));
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .ghnt-glass,
+  .ghnt-glass-elevated {
+    background: var(--ghnt-surface, #111824);
+  }
+}
+
+/* Accessibility: Reduced Motion */
+@media (prefers-reduced-motion: reduce) {
+  .ghnt-crystal-card {
+    transform: none !important;
+  }
+  .ghnt-sheen::after {
+    display: none;
+  }
+  .ghnt-glass,
+  .ghnt-glass-elevated,
+  .ghnt-glass-pill,
+  .ghnt-glass-btn {
+    transition: none !important;
+  }
+}
+
+/* Accessibility: Forced Colors Mode */
+@media (forced-colors: active) {
+  .ghnt-glass,
+  .ghnt-glass-elevated,
+  .ghnt-glass-pill {
+    backdrop-filter: none;
+    box-shadow: none;
+    border: 1px solid CanvasText;
+  }
+  .ghnt-glass::before,
+  .ghnt-glass-elevated::before,
+  .ghnt-glass-pill::before,
+  .ghnt-sheen::after,
+  .ghnt-crystal-card-glint {
+    display: none;
+  }
+}

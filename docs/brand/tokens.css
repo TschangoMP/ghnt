@@ -1,0 +1,221 @@
+/* GHNT Brand Design Tokens — Gahnite Ice Crystal System
+ *
+ * Principles:
+ *   - Ice-clear cool mineral slate neutrals + calibrated gahnite blue facet planes.
+ *   - WCAG AA text contrast (>= 4.5:1) and interactive boundary contrast (>= 3:1).
+ *   - Zero glows, zero soft blurs; sharp architectural planes and tabular numerals.
+ *   - Uses color-mix(in oklab, ...) rather than oklch to avoid Chromium low-chroma hue bugs.
+ */
+
+@font-face {
+  font-family: "GHNT Display";
+  src:
+    url("./fonts/GHNTDisplay-Medium.woff2") format("woff2"),
+    url("./fonts/GHNTDisplay-Medium.ttf") format("truetype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "GHNT Display";
+  src:
+    url("./fonts/GHNTDisplay-Bold.woff2") format("woff2"),
+    url("./fonts/GHNTDisplay-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+
+  /* Brand crystal facet ramp (constant across themes — used in marks and diagrams) */
+  --ghnt-ice-100: #e1f3ff;
+  --ghnt-ice-200: #a8ddff;
+  --ghnt-crystal-300: #6cc4ff;
+  --ghnt-crystal-400: #4cb3ff;
+  --ghnt-crystal-500: #1f7fe8;
+  --ghnt-crystal-600: #135cc4;
+  --ghnt-crystal-700: #114399;
+  --ghnt-crystal-800: #0e2c61;
+  --ghnt-crystal-950: #0b162a;
+
+  /* Light mode — Glacial Quartz */
+  --ghnt-bg: #f2f6fb;
+  --ghnt-surface: #ffffff;
+  --ghnt-surface-2: #e7eff8;
+  --ghnt-surface-hover: #dbe7f5;
+  --ghnt-border: #cddae9;
+  --ghnt-border-ctrl: #7088a6;
+  --ghnt-border-soft: #dde7f3;
+
+  --ghnt-fg: #0c1726;
+  --ghnt-fg-2: #283b54;
+  --ghnt-muted: #4b607a;
+
+  --ghnt-accent: #135cc4;
+  --ghnt-accent-soft: color-mix(in oklab, #135cc4 11%, transparent);
+  --ghnt-accent-fg: #ffffff;
+
+  --ghnt-ok: #0c7752;
+  --ghnt-ok-soft: color-mix(in oklab, #0c7752 12%, transparent);
+  --ghnt-warn: #8f5500;
+  --ghnt-warn-soft: color-mix(in oklab, #8f5500 13%, transparent);
+  --ghnt-err: #c42830;
+  --ghnt-err-soft: color-mix(in oklab, #c42830 12%, transparent);
+  --ghnt-cache: #0c6f78;
+  --ghnt-cache-soft: color-mix(in oklab, #0c6f78 12%, transparent);
+
+  /* Heatmap intensity ramp */
+  --ghnt-hm-1: #d9ecff;
+  --ghnt-hm-2: #8bc7ff;
+  --ghnt-hm-3: #2b83ee;
+  --ghnt-hm-4: #114399;
+
+  /* 8-series mineral data palette */
+  --ghnt-c0: #135cc4;
+  --ghnt-c1: #0c6f78;
+  --ghnt-c2: #9c5b00;
+  --ghnt-c3: #0c7752;
+  --ghnt-c4: #b52a5c;
+  --ghnt-c5: #6443b8;
+  --ghnt-c6: #706600;
+  --ghnt-c7: #2466a8;
+  --ghnt-c-other: #64768d;
+
+  /* Typography */
+  --ghnt-font-display: "GHNT Display", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --ghnt-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --ghnt-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Geometric cut scale (sharp mineral corners, 4px base rhythm) */
+  --ghnt-radius-sm: 3px;
+  --ghnt-radius-md: 5px;
+  --ghnt-radius-lg: 6px;
+  --ghnt-chamfer-sm: 5px;
+  --ghnt-chamfer-md: 8px;
+
+  --ghnt-space-1: 0.25rem;
+  --ghnt-space-2: 0.5rem;
+  --ghnt-space-3: 0.75rem;
+  --ghnt-space-4: 1rem;
+  --ghnt-space-5: 1.25rem;
+  --ghnt-space-6: 1.5rem;
+  --ghnt-space-8: 2rem;
+
+  --ghnt-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+}
+
+/* Dark mode — Obsidian Cleavage */
+:root[data-theme="dark"],
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+  --ghnt-bg: #0b1018;
+  --ghnt-surface: #111824;
+  --ghnt-surface-2: #172132;
+  --ghnt-surface-hover: #1e2b40;
+  --ghnt-border: #243347;
+  --ghnt-border-ctrl: #536e8f;
+  --ghnt-border-soft: #1a2638;
+
+  --ghnt-fg: #eef6ff;
+  --ghnt-fg-2: #bad0e8;
+  --ghnt-muted: #829bb8;
+
+  --ghnt-accent: #4cb3ff;
+  --ghnt-accent-soft: color-mix(in oklab, #4cb3ff 15%, transparent);
+  --ghnt-accent-fg: #07111e;
+
+  --ghnt-ok: #3dd69d;
+  --ghnt-ok-soft: color-mix(in oklab, #3dd69d 14%, transparent);
+  --ghnt-warn: #f0b84c;
+  --ghnt-warn-soft: color-mix(in oklab, #f0b84c 15%, transparent);
+  --ghnt-err: #f57070;
+  --ghnt-err-soft: color-mix(in oklab, #f57070 15%, transparent);
+  --ghnt-cache: #44d1d6;
+  --ghnt-cache-soft: color-mix(in oklab, #44d1d6 14%, transparent);
+
+  --ghnt-hm-1: #132d5e;
+  --ghnt-hm-2: #1a54b2;
+  --ghnt-hm-3: #3b9eff;
+  --ghnt-hm-4: #a8ddff;
+
+  --ghnt-c0: #4cb3ff;
+  --ghnt-c1: #44d1d6;
+  --ghnt-c2: #f0b84c;
+  --ghnt-c3: #3dd69d;
+  --ghnt-c4: #f27aa3;
+  --ghnt-c5: #a88bfa;
+  --ghnt-c6: #d6c858;
+  --ghnt-c7: #66b2e8;
+  --ghnt-c-other: #647b96;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not(:has(> head > meta[name="color-scheme"][content="light"])) {
+    color-scheme: dark;
+    --ghnt-bg: #0b1018;
+    --ghnt-surface: #111824;
+    --ghnt-surface-2: #172132;
+    --ghnt-surface-hover: #1e2b40;
+    --ghnt-border: #243347;
+    --ghnt-border-ctrl: #536e8f;
+    --ghnt-border-soft: #1a2638;
+
+    --ghnt-fg: #eef6ff;
+    --ghnt-fg-2: #bad0e8;
+    --ghnt-muted: #829bb8;
+
+    --ghnt-accent: #4cb3ff;
+    --ghnt-accent-soft: color-mix(in oklab, #4cb3ff 15%, transparent);
+    --ghnt-accent-fg: #07111e;
+
+    --ghnt-ok: #3dd69d;
+    --ghnt-ok-soft: color-mix(in oklab, #3dd69d 14%, transparent);
+    --ghnt-warn: #f0b84c;
+    --ghnt-warn-soft: color-mix(in oklab, #f0b84c 15%, transparent);
+    --ghnt-err: #f57070;
+    --ghnt-err-soft: color-mix(in oklab, #f57070 15%, transparent);
+    --ghnt-cache: #44d1d6;
+    --ghnt-cache-soft: color-mix(in oklab, #44d1d6 14%, transparent);
+
+    --ghnt-hm-1: #132d5e;
+    --ghnt-hm-2: #1a54b2;
+    --ghnt-hm-3: #3b9eff;
+    --ghnt-hm-4: #a8ddff;
+
+    --ghnt-c0: #4cb3ff;
+    --ghnt-c1: #44d1d6;
+    --ghnt-c2: #f0b84c;
+    --ghnt-c3: #3dd69d;
+    --ghnt-c4: #f27aa3;
+    --ghnt-c5: #a88bfa;
+    --ghnt-c6: #d6c858;
+    --ghnt-c7: #66b2e8;
+    --ghnt-c-other: #647b96;
+  }
+}
+
+/* Display numeral utility */
+.ghnt-display {
+  font-family: var(--ghnt-font-display);
+  font-variant-numeric: tabular-nums;
+  font-size-adjust: from-font;
+}
+
+@media (forced-colors: active) {
+  :root {
+    --ghnt-border: ButtonText;
+    --ghnt-border-ctrl: ButtonText;
+    --ghnt-accent: Highlight;
+  }
+}

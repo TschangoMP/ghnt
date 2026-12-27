@@ -1,0 +1,25 @@
+name: Feature Request
+description: Propose a new runtime adapter, agent scanner, metric, or workflow improvement
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What local/hybrid LLM workflow are you trying to observe or benchmark?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Concrete behavior, CLI flag, adapter endpoint, or UI change.
+    validations:
+      required: true
+  - type: checkboxes
+    id: invariants
+    attributes:
+      label: Core invariants check
+      options:
+        - label: This stays metadata-only (no prompt/completion storage) and zero-Docker.
+          required: true

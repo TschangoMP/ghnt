@@ -129,11 +129,11 @@ jobs:
             zig_target: aarch64-unknown-linux-gnu.2.28
             use_zigbuild: true
             archive: tar.xz
-          - os: macos-15
+          - os: macos-latest
             target: aarch64-apple-darwin
             use_zigbuild: false
             archive: tar.xz
-          - os: macos-15
+          - os: macos-latest
             target: x86_64-apple-darwin
             use_zigbuild: false
             archive: tar.xz
@@ -178,6 +178,7 @@ jobs:
 
       - name: Build native / macOS / Windows binary
         if: "!matrix.use_zigbuild"
+        shell: bash
         env:
           BUILD_TARGET: ${{ matrix.target }}
         run: cargo build --profile dist --locked --target "${BUILD_TARGET}"
@@ -216,6 +217,7 @@ jobs:
   build-wheels:
     name: Build Wheel (${{ matrix.os }}-${{ matrix.target }})
     needs: [build-web, verify]
+    if: startsWith(github.ref, 'refs/tags/v') && vars.PUBLISH_PYPI == 'true'
     timeout-minutes: 45
     permissions:
       contents: read
@@ -229,10 +231,10 @@ jobs:
           - os: ubuntu-latest
             target: aarch64
             manylinux: "2_28"
-          - os: macos-15
+          - os: macos-latest
             target: aarch64-apple-darwin
             manylinux: ""
-          - os: macos-15
+          - os: macos-latest
             target: x86_64-apple-darwin
             manylinux: ""
           - os: windows-latest
@@ -269,6 +271,7 @@ jobs:
   build-sdist:
     name: Build Source Dist
     needs: [build-web, verify]
+    if: startsWith(github.ref, 'refs/tags/v') && vars.PUBLISH_PYPI == 'true'
     timeout-minutes: 20
     permissions:
       contents: read
@@ -299,7 +302,7 @@ jobs:
 
   publish-github-release:
     name: Publish GitHub Release
-    needs: [build-binaries, build-wheels, build-sdist]
+    needs: [build-binaries]
     timeout-minutes: 15
     permissions:
       contents: write # create GitHub Release and upload archives
@@ -367,7 +370,7 @@ jobs:
 
   publish-pypi:
     name: Publish PyPI Wheels
-    needs: publish-github-release
+    needs: [publish-github-release, build-wheels, build-sdist]
     if: startsWith(github.ref, 'refs/tags/v') && vars.PUBLISH_PYPI == 'true'
     environment: pypi
     timeout-minutes: 10
@@ -390,7 +393,7 @@ jobs:
     name: Publish GHCR Container
     needs: [build-web, verify]
     if: startsWith(github.ref, 'refs/tags/v')
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write # push multi-arch OCI image to GHCR

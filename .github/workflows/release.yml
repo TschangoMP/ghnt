@@ -129,11 +129,11 @@ jobs:
             zig_target: aarch64-unknown-linux-gnu.2.28
             use_zigbuild: true
             archive: tar.xz
-          - os: macos-14
+          - os: macos-15
             target: aarch64-apple-darwin
             use_zigbuild: false
             archive: tar.xz
-          - os: macos-14
+          - os: macos-15
             target: x86_64-apple-darwin
             use_zigbuild: false
             archive: tar.xz
@@ -229,10 +229,10 @@ jobs:
           - os: ubuntu-latest
             target: aarch64
             manylinux: "2_28"
-          - os: macos-14
+          - os: macos-15
             target: aarch64-apple-darwin
             manylinux: ""
-          - os: macos-14
+          - os: macos-15
             target: x86_64-apple-darwin
             manylinux: ""
           - os: windows-latest

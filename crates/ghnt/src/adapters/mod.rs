@@ -49,6 +49,7 @@ impl Adapter {
                 rc.name.clone(),
                 rc.timeout_s,
                 rc.probe_slots,
+                rc.resolve_api_key(),
             ))),
             "vllm" | "sglang" => Ok(Self::Vllm(VllmAdapter::new(
                 rc.url.clone(),
@@ -270,6 +271,8 @@ pub async fn discover_local_runtimes(client: &Client) -> Vec<RuntimeConfig> {
                     name: name.to_string(),
                     timeout_s: 0.6,
                     probe_slots: false,
+                    api_key_env: String::new(),
+                    api_key_file: None,
                 })
             } else {
                 None

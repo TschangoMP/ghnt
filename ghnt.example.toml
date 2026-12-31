@@ -149,6 +149,9 @@ allow_lan = false
 # name = "llama.cpp"
 # url = "http://127.0.0.1:8080"
 # probe_slots = false
+# Optional Bearer auth for --api-key-file protected llama-server routers:
+# api_key_env = ""
+# api_key_file = "~/.config/llm-infra/router.key"
 
 # [[runtimes]]
 # kind = "vllm"

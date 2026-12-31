@@ -80,6 +80,84 @@ pub struct RuntimeConfig {
     pub name: String,
     pub timeout_s: f64,
     pub probe_slots: bool,
+    pub api_key_env: String,
+    pub api_key_file: Option<PathBuf>,
+}
+
+impl RuntimeConfig {
+    /// Resolve an optional Bearer API key for runtime probes from `api_key_env` or `api_key_file`.
+    /// Never persists or logs the secret. For `api_key_file`, ignores blank lines and `#` comments
+    /// (compatible with `llama-server --api-key-file` key files).
+    pub fn resolve_api_key(&self) -> Option<String> {
+        let env_name = self.api_key_env.trim();
+        if !env_name.is_empty() {
+            match env::var(env_name) {
+                Ok(val) => {
+                    let trimmed = val.trim();
+                    if !trimmed.is_empty() && !trimmed.chars().any(|c| c.is_control()) {
+                        return Some(trimmed.to_string());
+                    }
+                    eprintln!(
+                        "ghnt warning: runtime {:?} api_key_env {env_name:?} is empty or invalid",
+                        self.name
+                    );
+                }
+                Err(_) => {
+                    eprintln!(
+                        "ghnt warning: runtime {:?} api_key_env {env_name:?} is not set",
+                        self.name
+                    );
+                }
+            }
+        }
+        if let Some(ref path) = self.api_key_file {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                if let Ok(meta) = fs::metadata(path) {
+                    if meta.permissions().mode() & 0o004 != 0 {
+                        eprintln!(
+                            "ghnt warning: runtime {:?} api_key_file {} is world-readable (recommend: chmod 600)",
+                            self.name,
+                            path.display()
+                        );
+                    }
+                }
+            }
+            match fs::read_to_string(path) {
+                Ok(content) => {
+                    for line in content.lines() {
+                        let trimmed = line.trim();
+                        if trimmed.is_empty() || trimmed.starts_with('#') {
+                            continue;
+                        }
+                        if trimmed.chars().any(|c| c.is_control()) {
+                            eprintln!(
+                                "ghnt warning: runtime {:?} api_key_file {} contains invalid control characters",
+                                self.name,
+                                path.display()
+                            );
+                            return None;
+                        }
+                        return Some(trimmed.to_string());
+                    }
+                    eprintln!(
+                        "ghnt warning: runtime {:?} api_key_file {} contains no key",
+                        self.name,
+                        path.display()
+                    );
+                }
+                Err(e) => {
+                    eprintln!(
+                        "ghnt warning: failed reading runtime {:?} api_key_file {}: {e}",
+                        self.name,
+                        path.display()
+                    );
+                }
+            }
+        }
+        None
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -831,6 +909,17 @@ pub fn load_config(explicit_path: Option<&Path>) -> Result<GhntConfig, String> {
                     .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty())
                     .unwrap_or_else(|| k.clone());
+                let api_key_env = t
+                    .get("api_key_env")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.trim().to_string())
+                    .unwrap_or_default();
+                let api_key_file = t
+                    .get("api_key_file")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(expand_tilde);
                 cfg.runtimes.push(RuntimeConfig {
                     kind: k,
                     url: url.trim().trim_end_matches('/').to_string(),
@@ -840,6 +929,8 @@ pub fn load_config(explicit_path: Option<&Path>) -> Result<GhntConfig, String> {
                         .get("probe_slots")
                         .and_then(|v| v.as_bool())
                         .unwrap_or(false),
+                    api_key_env,
+                    api_key_file,
                 });
             }
         }
@@ -936,4 +1027,54 @@ fn env_truthy(key: &str) -> bool {
         .ok()
         .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
         .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn runtime_api_key_file_skips_comments_and_blank_lines() {
+        let mut tmp = tempfile::NamedTempFile::new().unwrap();
+        writeln!(tmp, "# router key comment").unwrap();
+        writeln!(tmp).unwrap();
+        writeln!(tmp, "  sk-router-test-123  ").unwrap();
+        writeln!(tmp, "sk-second-ignored").unwrap();
+
+        let rc = RuntimeConfig {
+            kind: "llamacpp".to_string(),
+            url: "http://127.0.0.1:8080".to_string(),
+            name: "llama".to_string(),
+            timeout_s: 0.6,
+            probe_slots: false,
+            api_key_env: String::new(),
+            api_key_file: Some(tmp.path().to_path_buf()),
+        };
+        assert_eq!(rc.resolve_api_key().as_deref(), Some("sk-router-test-123"));
+    }
+
+    #[test]
+    fn load_config_parses_runtime_api_key_fields() {
+        let mut tmp = tempfile::NamedTempFile::new().unwrap();
+        writeln!(
+            tmp,
+            r#"
+[[runtimes]]
+name = "llama"
+kind = "llamacpp"
+url = "http://127.0.0.1:8080"
+api_key_env = "MY_LLAMA_KEY"
+api_key_file = "/tmp/llama.key"
+"#
+        )
+        .unwrap();
+        let cfg = load_config(Some(tmp.path())).unwrap();
+        assert_eq!(cfg.runtimes.len(), 1);
+        assert_eq!(cfg.runtimes[0].api_key_env, "MY_LLAMA_KEY");
+        assert_eq!(
+            cfg.runtimes[0].api_key_file,
+            Some(PathBuf::from("/tmp/llama.key"))
+        );
+    }
 }

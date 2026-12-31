@@ -10,22 +10,37 @@ pub struct LlamaCppAdapter {
     pub url: String,
     timeout: Duration,
     probe_slots: bool,
+    api_key: Option<String>,
 }
 
 impl LlamaCppAdapter {
-    pub fn new(url: String, name: String, timeout_s: f64, probe_slots: bool) -> Self {
+    pub fn new(
+        url: String,
+        name: String,
+        timeout_s: f64,
+        probe_slots: bool,
+        api_key: Option<String>,
+    ) -> Self {
         Self {
             name,
             url: url.trim_end_matches('/').to_string(),
             timeout: Duration::from_secs_f64(timeout_s.max(0.1)),
             probe_slots,
+            api_key,
         }
     }
 
     pub async fn probe(&self, client: &Client) -> (bool, Vec<ActiveModel>) {
-        let mut resp = get_json(client, &format!("{}/models", self.url), self.timeout).await;
+        let key = self.api_key.as_deref();
+        let mut resp = get_json(client, &format!("{}/models", self.url), self.timeout, key).await;
         if resp.is_none() {
-            resp = get_json(client, &format!("{}/v1/models", self.url), self.timeout).await;
+            resp = get_json(
+                client,
+                &format!("{}/v1/models", self.url),
+                self.timeout,
+                key,
+            )
+            .await;
         }
         let Some(data) = resp else {
             return (false, Vec::new());
@@ -40,7 +55,7 @@ impl LlamaCppAdapter {
         let mut kv_cap: Option<i64> = None;
 
         if self.probe_slots {
-            if let Some(slots) = get_json(client, &format!("{}/slots", self.url), self.timeout)
+            if let Some(slots) = get_json(client, &format!("{}/slots", self.url), self.timeout, key)
                 .await
                 .and_then(|v| v.as_array().cloned())
             {
@@ -120,10 +135,84 @@ impl LlamaCppAdapter {
     }
 }
 
-async fn get_json(client: &Client, url: &str, timeout: Duration) -> Option<Value> {
-    let resp = client.get(url).timeout(timeout).send().await.ok()?;
+async fn get_json(
+    client: &Client,
+    url: &str,
+    timeout: Duration,
+    api_key: Option<&str>,
+) -> Option<Value> {
+    let mut req = client.get(url).timeout(timeout);
+    if let Some(k) = api_key {
+        req = req.bearer_auth(k);
+    }
+    let resp = req.send().await.ok()?;
     if !resp.status().is_success() {
         return None;
     }
     resp.json::<Value>().await.ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{
+        http::{header, HeaderMap, StatusCode},
+        routing::get,
+        Json, Router,
+    };
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn probe_sends_bearer_token_when_configured() {
+        let app = Router::new().route(
+            "/models",
+            get(|headers: HeaderMap| async move {
+                let auth = headers
+                    .get(header::AUTHORIZATION)
+                    .and_then(|v| v.to_str().ok());
+                if auth != Some("Bearer test-router-key") {
+                    return (
+                        StatusCode::UNAUTHORIZED,
+                        Json(json!({"error": "Invalid API Key"})),
+                    );
+                }
+                (
+                    StatusCode::OK,
+                    Json(json!({
+                        "data": [
+                            { "id": "qwen/qwen3-embedding-0.6b", "status": { "value": "loaded" } }
+                        ]
+                    })),
+                )
+            }),
+        );
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let srv = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let client = Client::builder().no_proxy().build().unwrap();
+        let url = format!("http://{addr}");
+
+        let unauth = LlamaCppAdapter::new(url.clone(), "llama".into(), 1.0, false, None);
+        let (up, models) = unauth.probe(&client).await;
+        assert!(!up);
+        assert!(models.is_empty());
+
+        let authed = LlamaCppAdapter::new(
+            url,
+            "llama".into(),
+            1.0,
+            false,
+            Some("test-router-key".into()),
+        );
+        let (up, models) = authed.probe(&client).await;
+        assert!(up);
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].model, "qwen/qwen3-embedding-0.6b");
+
+        srv.abort();
+    }
 }

@@ -663,6 +663,8 @@ fn parse_runtime_spec(spec: &str) -> Result<RuntimeConfig, String> {
         url: url.trim().trim_end_matches('/').to_string(),
         timeout_s: 0.6,
         probe_slots: false,
+        api_key_env: String::new(),
+        api_key_file: None,
     })
 }
 

@@ -894,12 +894,15 @@ export function buildModelComparison(rows, selectedIds, cost, { includeNoise = f
     const ctxCurve = CONTEXT_BINS.map((b) => {
       const inBin = sub.filter((r) => r.inp >= b.min && r.inp < b.max);
       const decs = inBin.filter((r) => r.decode != null && r.decode > 0 && r.out > 1).map((r) => r.decode);
+      const pres = inBin.filter((r) => r.prefillTps != null && r.prefillTps > 0).map((r) => r.prefillTps);
       const ttfts = inBin.filter((r) => r.ttftS != null && r.ttftS >= 0).map((r) => r.ttftS);
       return {
         id: b.id,
         label: b.label,
         n: inBin.length,
         decP50: quantile(decs, 0.5),
+        preP50: quantile(pres, 0.5),
+        preN: pres.length,
         ttftP50: quantile(ttfts, 0.5),
       };
     });

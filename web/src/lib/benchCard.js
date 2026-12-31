@@ -68,6 +68,21 @@ export function fmtDepthShort(tok) {
   return String(Math.round(tok));
 }
 
+function fmtCompactTps(val) {
+  if (val == null || !Number.isFinite(val)) return '—';
+  if (val >= 10000) return `${(val / 1000).toFixed(1)}K`;
+  if (val >= 1000) return `${(val / 1000).toFixed(1)}K`;
+  return val.toFixed(1);
+}
+
+function fmtMsCompact(val) {
+  if (val == null || !Number.isFinite(val) || val < 0) return '-';
+  const ms = Math.round(val);
+  if (ms < 1000) return `${ms}ms`;
+  const sec = ms / 1000;
+  return sec >= 10 ? `${sec.toFixed(1)}s` : `${sec.toFixed(2)}s`;
+}
+
 function fmtDateUtc(ts) {
   if (!ts || !Number.isFinite(ts)) return '';
   return new Date(ts * 1000).toISOString().slice(0, 10);
@@ -176,18 +191,18 @@ export function buildCardModel(detail) {
   const coldWithPp = coldDepths.filter((p) => p.pp_tps != null && Number.isFinite(p.pp_tps));
   const coldWithTtft = coldDepths.filter((p) => p.ttft_ms != null && Number.isFinite(p.ttft_ms));
 
-  const peakTgPt = coldWithTg.length
-    ? coldWithTg.reduce((best, p) => (p.tg_tps > best.tg_tps ? p : best), coldWithTg[0])
-    : null;
-  const minTgPt = coldWithTg.length
-    ? coldWithTg.reduce((low, p) => (p.tg_tps < low.tg_tps ? p : low), coldWithTg[0])
-    : null;
+  const genCounts = new Set(points.map((p) => Number(p.gen_tokens) || 0).filter((n) => n > 0));
+  const tgTag = genCounts.size === 1 ? `tg${[...genCounts][0]}` : '';
+
+  const firstTgPt = coldWithTg[0] || null;
+  const lastTgPt = coldWithTg[coldWithTg.length - 1] || null;
+  const firstPpPt = coldWithPp[0] || null;
+  const lastPpPt = coldWithPp[coldWithPp.length - 1] || null;
   const peakPpPt = coldWithPp.length
     ? coldWithPp.reduce((best, p) => (p.pp_tps > best.pp_tps ? p : best), coldWithPp[0])
     : null;
-  const minTtftPt = coldWithTtft.length
-    ? coldWithTtft.reduce((low, p) => (p.ttft_ms < low.ttft_ms ? p : low), coldWithTtft[0])
-    : null;
+  const firstTtftPt = coldWithTtft[0] || null;
+  const lastTtftPt = coldWithTtft[coldWithTtft.length - 1] || null;
 
   // Compute warm cache speedup against matching cold depth if available
   const warmTtft = r.warm_ttft_ms ?? warmPt?.ttft_ms ?? null;
@@ -196,7 +211,7 @@ export function buildCardModel(detail) {
   if (warmSpeedup == null && warmTtft != null && warmTtft > 0) {
     const matchCold =
       (warmPt && coldWithTtft.find((p) => p.target_depth === warmPt.target_depth)) ||
-      coldWithTtft[coldWithTtft.length - 1] ||
+      lastTtftPt ||
       null;
     const baseColdTtft = matchCold?.ttft_ms ?? r.ttft_ms ?? null;
     if (baseColdTtft != null && baseColdTtft > warmTtft) {
@@ -204,54 +219,83 @@ export function buildCardModel(detail) {
     }
   }
 
-  // Tile 1: Decode
-  const decodeSub1 =
-    peakTgPt && coldWithTg.length >= 2 && r.tg_tps != null && Math.abs(peakTgPt.tg_tps - r.tg_tps) >= 0.5
-      ? `Peak ${fmtTps(peakTgPt.tg_tps)} at ${fmtDepthShort(peakTgPt.target_depth)}`
-      : r.tg_stddev != null && r.tg_stddev >= 0.05
-        ? `± ${r.tg_stddev.toFixed(1)} t/s`
-        : '';
-  const decodeSub2 =
-    peakTgPt && coldWithTg.length >= 2 && r.tg_stddev != null && r.tg_stddev >= 0.05
-      ? `± ${r.tg_stddev.toFixed(1)} t/s`
-      : minTgPt && coldWithTg.length >= 2 && minTgPt !== peakTgPt
-        ? `Min ${fmtTps(minTgPt.tg_tps)} at ${fmtDepthShort(minTgPt.target_depth)}`
-        : '';
+  // Tile 1: Decode (explicitly anchored to shallow -> deep context when sweeping)
+  const decodeLabel = tgTag ? `Decode (${tgTag})` : 'Decode';
+  const hasTgRange = coldWithTg.length >= 2 && firstTgPt.target_depth !== lastTgPt.target_depth;
+  const tgRangeStr = hasTgRange
+    ? `${fmtDepthShort(firstTgPt.target_depth)}: ${fmtTps(firstTgPt.tg_tps)} → ${fmtDepthShort(lastTgPt.target_depth)}: ${fmtTps(lastTgPt.tg_tps)}`
+    : '';
+  const tgStdStr = r.tg_stddev != null && r.tg_stddev >= 0.05 ? `± ${r.tg_stddev.toFixed(1)} t/s` : '';
+  const decodeSub1 = tgRangeStr || tgStdStr;
+  const decodeSub2 = tgRangeStr ? tgStdStr : '';
 
-  // Tile 2: Prefill
-  const ppLabel = extras.pp_tps_method === 'token_weighted_cold' ? 'Prefill (weighted)' : 'Prefill';
-  const showPeakPp =
-    peakPpPt && coldWithPp.length >= 2 && r.pp_tps != null && Math.abs(peakPpPt.pp_tps - r.pp_tps) >= 10;
-  const ppSub1 = showPeakPp
-    ? `Peak ${fmtTps(peakPpPt.pp_tps)} at ${fmtDepthShort(peakPpPt.target_depth)}`
-    : r.pp_stddev != null && r.pp_stddev >= 0.05
-      ? `± ${Math.round(r.pp_stddev)} t/s`
-      : '';
-  const ppSub2 =
-    showPeakPp && r.pp_stddev != null && r.pp_stddev >= 0.05
-      ? `± ${Math.round(r.pp_stddev)} t/s`
-      : '';
+  // Tile 2: Prefill (lead with peak cold depth when not token-weighted, and always show depth range)
+  const isWeightedPp = extras.pp_tps_method === 'token_weighted_cold';
+  const hasPpRange = coldWithPp.length >= 2 && firstPpPt.target_depth !== lastPpPt.target_depth;
+  const ppRangeStr = hasPpRange
+    ? `${fmtDepthShort(firstPpPt.target_depth)}: ${fmtTps(firstPpPt.pp_tps)} → ${fmtDepthShort(lastPpPt.target_depth)}: ${fmtTps(lastPpPt.pp_tps)}`
+    : '';
+  let ppLabel = 'Prefill';
+  let ppHeadline = r.pp_tps;
+  let ppSub1 = '';
+  let ppSub2 = '';
 
-  // Tile 3: Cold TTFT + First Answer
+  if (isWeightedPp) {
+    ppLabel = 'Prefill (weighted)';
+    ppHeadline = r.pp_tps;
+    ppSub1 =
+      peakPpPt && hasPpRange
+        ? `Peak ${fmtTps(peakPpPt.pp_tps)} at ${fmtDepthShort(peakPpPt.target_depth)}`
+        : r.pp_stddev != null && r.pp_stddev >= 0.05
+          ? `± ${Math.round(r.pp_stddev)} t/s`
+          : '';
+    ppSub2 = ppRangeStr || (r.pp_stddev != null && r.pp_stddev >= 0.05 ? `± ${Math.round(r.pp_stddev)} t/s` : '');
+  } else if (hasPpRange && peakPpPt) {
+    ppLabel = `Prefill (pp${fmtDepthShort(peakPpPt.target_depth)})`;
+    ppHeadline = peakPpPt.pp_tps;
+    ppSub1 = ppRangeStr;
+    ppSub2 = r.pp_tps != null ? `Avg ${fmtTps(r.pp_tps)} t/s` : '';
+  } else {
+    ppLabel = firstPpPt && firstPpPt.target_depth > 0 ? `Prefill (pp${fmtDepthShort(firstPpPt.target_depth)})` : 'Prefill';
+    ppHeadline = r.pp_tps ?? firstPpPt?.pp_tps ?? null;
+    ppSub1 = r.pp_stddev != null && r.pp_stddev >= 0.05 ? `± ${Math.round(r.pp_stddev)} t/s` : '';
+  }
+
+  // Tile 3: Cold TTFT + First Answer + cold scaling range
   const ttfaTrunc = Boolean(extras.ttfa_truncated);
   const showTtfa =
     ttfaTrunc || (r.ttfa_ms != null && (r.ttft_ms == null || Math.abs(r.ttfa_ms - r.ttft_ms) >= 50));
-  const fastestColdTtft =
-    minTtftPt && coldWithTtft.length >= 2 && r.ttft_ms != null && Math.abs(minTtftPt.ttft_ms - r.ttft_ms) >= 20
-      ? `pp${minTtftPt.target_depth}: ${fmtMs(minTtftPt.ttft_ms)}`
-      : minTtftPt && minTtftPt.target_depth > 0
-        ? `At ${fmtDepthShort(minTtftPt.target_depth)} prompt`
-        : '';
-  const ttftSub1 = showTtfa ? `First ans ${fmtTtfa(r.ttfa_ms, ttfaTrunc)}` : fastestColdTtft;
-  const ttftSub2 = showTtfa ? fastestColdTtft : '';
+  const hasTtftRange = coldWithTtft.length >= 2 && firstTtftPt.target_depth !== lastTtftPt.target_depth;
+  const ttftRangeCompact = hasTtftRange
+    ? `${fmtMsCompact(firstTtftPt.ttft_ms)} → ${fmtMsCompact(lastTtftPt.ttft_ms)}`
+    : '';
+  const ttftRangeWithDepth = hasTtftRange
+    ? `${fmtDepthShort(firstTtftPt.target_depth)}: ${fmtMsCompact(firstTtftPt.ttft_ms)} → ${fmtDepthShort(lastTtftPt.target_depth)}: ${fmtMsCompact(lastTtftPt.ttft_ms)}`
+    : firstTtftPt && firstTtftPt.target_depth > 0
+      ? `At ${fmtDepthShort(firstTtftPt.target_depth)} prompt`
+      : '';
+  const ttftDepthSpan = hasTtftRange
+    ? `${fmtDepthShort(firstTtftPt.target_depth)} → ${fmtDepthShort(lastTtftPt.target_depth)} cold`
+    : '';
+  const ttftSub1 = showTtfa
+    ? `First ans ${fmtTtfa(r.ttfa_ms, ttfaTrunc)}`
+    : hasTtftRange
+      ? ttftRangeCompact
+      : ttftRangeWithDepth;
+  const ttftSub2 = showTtfa ? ttftRangeWithDepth : ttftDepthSpan;
 
-  // Tile 4: Warm Cache (when present) OR Depth Scaling retention (for cold sweeps)
+  // Tile 4: Warm Cache (when present) OR Context Retention (for cold sweeps)
   let tile4;
   if (cacheHit != null || warmTtft != null) {
     tile4 = {
       label: 'Warm Cache',
       value: cacheHit != null ? fmtPct(cacheHit) : fmtMs(warmTtft),
-      sub: cacheHit != null && warmTtft != null ? `Warm TTFT ${fmtMs(warmTtft)}` : warmSpeedup >= 1.1 ? `${warmSpeedup.toFixed(1)}x faster` : '',
+      sub:
+        cacheHit != null && warmTtft != null
+          ? `Warm TTFT ${fmtMs(warmTtft)}`
+          : warmSpeedup != null && warmSpeedup >= 1.1
+            ? `${warmSpeedup.toFixed(1)}x faster`
+            : '',
       sub2:
         cacheHit != null && warmTtft != null && warmSpeedup != null && warmSpeedup >= 1.1
           ? `${warmSpeedup.toFixed(1)}x faster vs cold`
@@ -260,16 +304,14 @@ export function buildCardModel(detail) {
             : '',
       tone: 'cache',
     };
-  } else if (coldWithTg.length >= 2 && coldWithTg[0].tg_tps > 0) {
-    const first = coldWithTg[0];
-    const last = coldWithTg[coldWithTg.length - 1];
-    const retention = (last.tg_tps / first.tg_tps) * 100;
+  } else if (hasTgRange && firstTgPt.tg_tps > 0) {
+    const retention = (lastTgPt.tg_tps / firstTgPt.tg_tps) * 100;
     tile4 = {
-      label: 'Depth Scaling',
+      label: 'Context Retention',
       value: `${retention.toFixed(0)}%`,
-      sub: `${fmtDepthShort(first.target_depth)} to ${fmtDepthShort(last.target_depth)}`,
-      sub2: `${fmtTps(first.tg_tps)} to ${fmtTps(last.tg_tps)} t/s`,
-      tone: retention >= 80 ? 'gen' : 'fg',
+      sub: `tg at ${fmtDepthShort(lastTgPt.target_depth)} vs ${fmtDepthShort(firstTgPt.target_depth)}`,
+      sub2: `${fmtTps(firstTgPt.tg_tps)} → ${fmtTps(lastTgPt.tg_tps)} t/s`,
+      tone: retention >= 90 ? 'gen' : retention < 70 ? 'warn' : 'fg',
     };
   } else {
     tile4 = {
@@ -330,7 +372,7 @@ export function buildCardModel(detail) {
 
   const tiles = [
     {
-      label: 'Decode',
+      label: decodeLabel,
       value: r.tg_tps != null ? `${fmtTps(r.tg_tps)} t/s` : '—',
       sub: decodeSub1,
       sub2: decodeSub2,
@@ -338,7 +380,7 @@ export function buildCardModel(detail) {
     },
     {
       label: ppLabel,
-      value: r.pp_tps != null ? `${fmtTps(r.pp_tps)} t/s` : '—',
+      value: ppHeadline != null ? `${fmtTps(ppHeadline)} t/s` : '—',
       sub: ppSub1,
       sub2: ppSub2,
       tone: 'read',
@@ -356,14 +398,16 @@ export function buildCardModel(detail) {
     tile6,
   ];
 
-  // Extract cold depth series for the straight-line scaling charts, or all points for agent-cache
+  // Extract cold depth series (with log2 coordinates) for proper context-scaling plots
   const distinctDepths = new Set(coldDepths.map((p) => p.target_depth)).size;
   const isAgentCache = r.suite_id === 'agent-cache' && points.length >= 2;
+  const hasCurve = distinctDepths >= 2;
 
   const chartPoints = isAgentCache
     ? points.map((p) => ({
         label: p.label.replace(/\s*\(.*\)/, ''),
         depth: p.target_depth,
+        log2Depth: p.target_depth > 0 ? Math.log2(p.target_depth) : 0,
         tg: p.tg_tps,
         pp: p.pp_tps,
         ttft: p.ttft_ms,
@@ -372,13 +416,15 @@ export function buildCardModel(detail) {
     : coldDepths.map((p) => ({
         label: fmtDepthShort(p.target_depth),
         depth: p.target_depth,
+        log2Depth: p.target_depth > 0 ? Math.log2(p.target_depth) : 0,
         tg: p.tg_tps,
         pp: p.pp_tps,
         ttft: p.ttft_ms,
         cache: p.cache_hit_pct,
       }));
 
-  // Adaptive 5th column for the measured points table
+  // Adaptive 5th column for the context-scaling table:
+  // Cache (when warm/parked cache exists) -> Delta tg (on cold depth sweeps) -> First ans -> Tok/W -> Reps
   const hasCachePts = points.some(
     (p) => p.cold_vs_warm !== 'cold' || (p.cache_hit_pct != null && p.cache_hit_pct > 0.05)
   );
@@ -386,7 +432,16 @@ export function buildCardModel(detail) {
     (p) => Boolean(p.extras?.ttfa_truncated) || (p.ttfa_ms != null && (p.ttft_ms == null || Math.abs(p.ttfa_ms - p.ttft_ms) >= 50))
   );
   const hasTokWPts = points.some((p) => p.tok_per_watt != null);
-  const extraCol = hasCachePts ? 'cache' : hasTtfaPts ? 'ttfa' : hasTokWPts ? 'tokW' : 'reps';
+  const baseColdTg = firstTgPt?.tg_tps > 0 ? firstTgPt.tg_tps : null;
+  const extraCol = hasCachePts
+    ? 'cache'
+    : hasCurve && baseColdTg != null
+      ? 'tgDelta'
+      : hasTtfaPts
+        ? 'ttfa'
+        : hasTokWPts
+          ? 'tokW'
+          : 'reps';
   const totalReps = points.reduce((s, p) => s + (Number(p.reps) || 1), 0);
 
   return {
@@ -398,6 +453,8 @@ export function buildCardModel(detail) {
     hwParts,
     hwStr,
     cpuShort,
+    tgTag,
+    baseColdTg,
     suiteLabel: `${r.suite_id || 'standard'} v${r.suite_version ?? 1}`,
     timingLabel: timingLabelShort(r.timing_source),
     dateUtc: fmtDateUtc(r.ts),
@@ -405,7 +462,8 @@ export function buildCardModel(detail) {
     notes: sanitizeInlineText(r.notes),
     tiles,
     isAgentCache,
-    hasCurve: distinctDepths >= 2,
+    hasCurve,
+    xScale: 'log2',
     chartPoints,
     points,
     tableRows: sampleTableRows(points, 7),
@@ -490,7 +548,19 @@ function niceBounds(vals, { anchorZero = false } = {}) {
   const mag = 10 ** Math.floor(Math.log10(Math.max(rawStep, 1e-6)));
   const norm = rawStep / mag;
   const step =
-    norm <= 1 ? 1 * mag : norm <= 1.5 ? 1.5 * mag : norm <= 2 ? 2 * mag : norm <= 2.5 ? 2.5 * mag : norm <= 5 ? 5 * mag : 10 * mag;
+    norm <= 1
+      ? 1 * mag
+      : norm <= 1.5
+        ? 1.5 * mag
+        : norm <= 2
+          ? 2 * mag
+          : norm <= 2.5
+            ? 2.5 * mag
+            : norm <= 4
+              ? 4 * mag
+              : norm <= 5
+                ? 5 * mag
+                : 10 * mag;
   const lo = anchorZero ? 0 : Math.max(0, Math.floor(rawLo / step) * step);
   const hi = Math.ceil(rawHi / step) * step;
   return hi > lo ? { lo, hi } : { lo: 0, hi: Math.ceil((maxV * 1.2) / step) * step };
@@ -528,7 +598,6 @@ export function renderBenchCard(canvas, detail, { theme = 'dark' } = {}) {
   const innerW = CARD_W - padX * 2;
 
   // ---- Band 1: Header ----
-  // Top-right brand mark + suite/timing chips + date/duration
   ctx.textBaseline = 'top';
   ctx.textAlign = 'left';
   ctx.font = `700 22px ${sans}`;
@@ -604,7 +673,7 @@ export function renderBenchCard(canvas, detail, { theme = 'dark' } = {}) {
     }) + 7;
   }
 
-  // Left: Engine + Hardware spec strip with subtle vertical hairline separators (no middots)
+  // Left: Engine + Hardware spec strip with hairline vertical separators (zero middots)
   const specY = 107;
   let specX = padX;
   const specMaxRight = rightEdge - (metaRight ? 230 : 20);
@@ -636,13 +705,13 @@ export function renderBenchCard(canvas, detail, { theme = 'dark' } = {}) {
     ctx.fillStyle = p.surface2;
     ctx.fill();
 
-    const textMax = tileW - 26;
+    const textMax = tileW - 24;
     ctx.textBaseline = 'top';
     ctx.textAlign = 'left';
 
     ctx.fillStyle = p.muted;
     ctx.font = `600 12.5px ${sans}`;
-    ctx.fillText(fitText(ctx, t.label, textMax), tx + 13, tileY + 12);
+    ctx.fillText(fitText(ctx, t.label, textMax), tx + 12, tileY + 12);
 
     ctx.fillStyle =
       t.tone === 'gen'
@@ -651,24 +720,26 @@ export function renderBenchCard(canvas, detail, { theme = 'dark' } = {}) {
           ? p.read
           : t.tone === 'cache'
             ? p.cache
-            : p.fg;
+            : t.tone === 'warn'
+              ? p.warn
+              : p.fg;
     ctx.font = `700 24px ${sans}`;
-    ctx.fillText(fitText(ctx, t.value, textMax), tx + 13, tileY + 34);
+    ctx.fillText(fitText(ctx, t.value, textMax), tx + 12, tileY + 34);
 
     if (t.sub) {
       ctx.fillStyle = t.subTone === 'warn' ? p.warn : p.fg2;
-      ctx.font = `600 12.5px ${sans}`;
-      ctx.fillText(fitText(ctx, t.sub, textMax), tx + 13, tileY + 67);
+      ctx.font = `600 12px ${sans}`;
+      ctx.fillText(fitText(ctx, t.sub, textMax), tx + 12, tileY + 67);
     }
 
     if (t.sub2) {
       ctx.fillStyle = p.muted;
-      ctx.font = `500 12px ${sans}`;
-      ctx.fillText(fitText(ctx, t.sub2, textMax), tx + 13, tileY + 86);
+      ctx.font = `500 11.5px ${sans}`;
+      ctx.fillText(fitText(ctx, t.sub2, textMax), tx + 12, tileY + 86);
     }
   });
 
-  // ---- Band 3: Split Panel (Per-Depth Table + Scaling Visual) ----
+  // ---- Band 3: Split Panel (Per-Depth Context Table + Log2 Scaling Visual) ----
   const splitY = 262;
   const splitH = 294;
   const splitGap = 14;
@@ -676,13 +747,13 @@ export function renderBenchCard(canvas, detail, { theme = 'dark' } = {}) {
   const rightW = innerW - leftW - splitGap;
   const rightX = padX + leftW + splitGap;
 
-  // Left panel: Measured points table
+  // Left panel: Context-scaling measurements table
   drawRoundedRect(ctx, padX, splitY, leftW, splitH, 8);
   ctx.fillStyle = p.surface2;
   ctx.fill();
   drawPointsTable(ctx, m, padX, splitY, leftW, splitH, p, sans);
 
-  // Right panel: Scaling charts / Agent cache bars / Telemetry
+  // Right panel: Log2 scaling charts / Agent cache bars / Telemetry
   drawRoundedRect(ctx, rightX, splitY, rightW, splitH, 8);
   ctx.fillStyle = p.surface2;
   ctx.fill();
@@ -728,14 +799,15 @@ function drawPointsTable(ctx, m, x, y, w, h, p, sans) {
 
   ctx.fillStyle = p.fg;
   ctx.font = `600 14.5px ${sans}`;
-  ctx.fillText('Measured points', x + 16, y + 14);
+  ctx.fillText(m.hasCurve ? 'Context scaling' : 'Measured points', x + 16, y + 14);
 
   const ptsCount = m.points.length;
   const shown = m.tableRows.length;
-  const metaTxt =
+  const countTxt =
     shown < ptsCount
-      ? `${shown} of ${ptsCount} points   ${m.totalReps} reps`
-      : `${ptsCount} ${ptsCount === 1 ? 'point' : 'points'}   ${m.totalReps} reps`;
+      ? `${shown} of ${ptsCount} depths`
+      : `${ptsCount} ${ptsCount === 1 ? 'point' : 'points'}`;
+  const metaTxt = [m.tgTag, countTxt, `${m.totalReps} reps`].filter(Boolean).join('   ');
   ctx.fillStyle = p.muted;
   ctx.font = `500 12.5px ${sans}`;
   ctx.textAlign = 'right';
@@ -744,30 +816,32 @@ function drawPointsTable(ctx, m, x, y, w, h, p, sans) {
   const extraHdr =
     m.extraCol === 'cache'
       ? 'Cache'
-      : m.extraCol === 'ttfa'
-        ? 'First ans'
-        : m.extraCol === 'tokW'
-          ? 'Tok/W'
-          : 'Reps';
+      : m.extraCol === 'tgDelta'
+        ? 'Δ tg'
+        : m.extraCol === 'ttfa'
+          ? 'First ans'
+          : m.extraCol === 'tokW'
+            ? 'Tok/W'
+            : 'Reps';
 
   const colX = {
     depth: x + 16,
-    pp: x + 266,
-    tg: x + 368,
+    pp: x + 264,
+    tg: x + 366,
     ttft: x + 452,
     extra: x + 544,
     vram: x + w - 16,
   };
 
-  // Header row
+  // Header row (Reddit / llama-bench standard: pp, tg, TTFT, Cache or Δ tg, VRAM)
   const hdrY = y + 44;
   ctx.fillStyle = p.muted;
   ctx.font = `600 12.5px ${sans}`;
   ctx.textAlign = 'left';
   ctx.fillText('Depth', colX.depth, hdrY);
   ctx.textAlign = 'right';
-  ctx.fillText('Prefill (t/s)', colX.pp, hdrY);
-  ctx.fillText('Decode (t/s)', colX.tg, hdrY);
+  ctx.fillText('pp (t/s)', colX.pp, hdrY);
+  ctx.fillText('tg (t/s)', colX.tg, hdrY);
   ctx.fillText('TTFT', colX.ttft, hdrY);
   ctx.fillText(extraHdr, colX.extra, hdrY);
   ctx.fillText('VRAM', colX.vram, hdrY);
@@ -813,7 +887,7 @@ function drawPointsTable(ctx, m, x, y, w, h, p, sans) {
     ctx.textAlign = 'left';
     ctx.fillStyle = isWarm ? p.cache : p.fg;
     ctx.font = `${isWarm ? '600' : '500'} ${fontSz}px ${sans}`;
-    ctx.fillText(fitText(ctx, pt.label || fmtDepthShort(pt.target_depth), 148), colX.depth, midY);
+    ctx.fillText(fitText(ctx, pt.label || fmtDepthShort(pt.target_depth), 152), colX.depth, midY);
 
     ctx.textAlign = 'right';
     ctx.fillStyle = p.read;
@@ -835,6 +909,18 @@ function drawPointsTable(ctx, m, x, y, w, h, p, sans) {
       ctx.fillStyle = hasHit ? p.cache : p.muted;
       ctx.font = `${hasHit ? '600' : '500'} ${fontSz}px ${sans}`;
       ctx.fillText(pt.cache_hit_pct != null ? fmtPct(pt.cache_hit_pct) : '—', colX.extra, midY);
+    } else if (m.extraCol === 'tgDelta') {
+      if (idx === 0 || m.baseColdTg == null || pt.tg_tps == null) {
+        ctx.fillStyle = p.muted;
+        ctx.font = `500 ${fontSz}px ${sans}`;
+        ctx.fillText(idx === 0 ? 'base' : '—', colX.extra, midY);
+      } else {
+        const pct = ((pt.tg_tps - m.baseColdTg) / m.baseColdTg) * 100;
+        const sign = pct >= 0.5 ? '+' : '';
+        ctx.fillStyle = pct <= -15 ? p.warn : pct >= 1 ? p.gen : p.fg2;
+        ctx.font = `600 ${fontSz}px ${sans}`;
+        ctx.fillText(`${sign}${Math.round(pct)}%`, colX.extra, midY);
+      }
     } else if (m.extraCol === 'ttfa') {
       ctx.fillStyle = trunc ? p.warn : p.fg2;
       ctx.font = `500 ${fontSz}px ${sans}`;
@@ -855,7 +941,10 @@ function drawPointsTable(ctx, m, x, y, w, h, p, sans) {
   });
 }
 
-function drawMiniLineChart(ctx, { pts, values, title, unit, color, x, y, w, h, showXLabels, p, sans, fmtVal }) {
+function drawMiniLineChart(
+  ctx,
+  { pts, values, title, unit, color, x, y, w, h, showXLabels, anchorZero = false, p, sans, fmtTick, fmtPoint }
+) {
   ctx.textBaseline = 'top';
   ctx.textAlign = 'left';
   ctx.fillStyle = p.fg2;
@@ -864,24 +953,36 @@ function drawMiniLineChart(ctx, { pts, values, title, unit, color, x, y, w, h, s
 
   if (unit) {
     ctx.fillStyle = p.muted;
-    ctx.font = `500 12px ${sans}`;
+    ctx.font = `500 11.5px ${sans}`;
     ctx.textAlign = 'right';
-    ctx.fillText(unit, x + w - 16, y + 11);
+    ctx.fillText(unit, x + w - 16, y + 12);
   }
 
-  const { lo, hi } = niceBounds(values, { anchorZero: false });
+  const { lo, hi } = niceBounds(values, { anchorZero });
   const plotL = x + 64;
-  const plotR = x + w - 26;
+  const plotR = x + w - 24;
   const plotT = y + 36;
   const plotB = y + h - (showXLabels ? 26 : 12);
   const plotW = plotR - plotL;
   const plotH = Math.max(24, plotB - plotT);
 
-  // 3 horizontal gridlines (bottom, middle, top)
+  // True log2(depth) horizontal mapping
+  const logs = pts.map((pt, idx) =>
+    pt.log2Depth != null && Number.isFinite(pt.log2Depth) && pt.log2Depth > 0 ? pt.log2Depth : idx
+  );
+  const minLog = Math.min(...logs);
+  const maxLog = Math.max(...logs);
+  const logSpan = maxLog - minLog;
+  const xFor = (idx) =>
+    pts.length === 1 || logSpan <= 0
+      ? plotL + plotW / 2
+      : plotL + ((logs[idx] - minLog) / logSpan) * plotW;
+
+  // Horizontal gridlines (bottom, middle, top)
   ctx.strokeStyle = p.grid;
   ctx.lineWidth = 1;
   ctx.fillStyle = p.muted;
-  ctx.font = `500 12px ${sans}`;
+  ctx.font = `500 11.5px ${sans}`;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
   for (let i = 0; i <= 2; i++) {
@@ -892,17 +993,31 @@ function drawMiniLineChart(ctx, { pts, values, title, unit, color, x, y, w, h, s
     ctx.lineTo(plotR, gy);
     ctx.stroke();
     const tickVal = lo + frac * (hi - lo);
-    ctx.fillText(fmtVal(tickVal), plotL - 8, gy);
+    ctx.fillText(fmtTick(tickVal), plotL - 8, gy);
   }
+
+  // Subtle vertical log2 depth guides at each measured depth
+  ctx.save();
+  ctx.strokeStyle = p.grid;
+  ctx.globalAlpha = 0.55;
+  ctx.setLineDash([2, 3]);
+  for (let i = 0; i < pts.length; i++) {
+    const gx = Math.round(xFor(i)) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(gx, plotT);
+    ctx.lineTo(gx, plotB);
+    ctx.stroke();
+  }
+  ctx.restore();
 
   // Straight line segments + square markers (never curved)
   const coords = pts
     .map((pt, idx) => {
       const v = values[idx];
       if (v == null || !Number.isFinite(v)) return null;
-      const px = pts.length === 1 ? plotL + plotW / 2 : plotL + (idx / (pts.length - 1)) * plotW;
+      const px = xFor(idx);
       const py = plotB - ((v - lo) / (hi - lo)) * plotH;
-      return { px, py, v, label: pt.label };
+      return { px, py, v, label: pt.label, idx };
     })
     .filter(Boolean);
 
@@ -917,31 +1032,55 @@ function drawMiniLineChart(ctx, { pts, values, title, unit, color, x, y, w, h, s
     ctx.stroke();
   }
 
-  for (const c of coords) {
+  // Draw markers + collision-aware value labels
+  const useCompact = coords.length >= 5;
+  let lastLabelRight = -Infinity;
+  for (let i = 0; i < coords.length; i++) {
+    const c = coords[i];
     ctx.fillStyle = color;
     ctx.fillRect(Math.round(c.px - 4), Math.round(c.py - 4), 8, 8);
 
-    const lbl = fmtVal(c.v);
-    ctx.fillStyle = p.fg;
-    ctx.font = `600 12.5px ${sans}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
+    const lbl = fmtPoint(c.v, useCompact);
+    ctx.font = `600 ${useCompact ? 11.5 : 12.5}px ${sans}`;
     const vw = ctx.measureText(lbl).width;
     const lx = Math.max(plotL + vw / 2, Math.min(plotR - vw / 2, c.px));
-    const ly = c.py - 8 < plotT + 4 ? c.py + 20 : c.py - 7;
+    const leftEdge = lx - vw / 2;
+    const isLast = i === coords.length - 1;
+
+    // Avoid overlapping adjacent dense labels (always draw first & last)
+    let ly = c.py - 8 < plotT + 4 ? c.py + 20 : c.py - 7;
+    if (leftEdge < lastLabelRight + 6) {
+      if (!isLast && i > 0) {
+        // Place below the point if above would collide
+        ly = c.py + 19 <= plotB + 2 ? c.py + 19 : ly;
+        if (ly === (c.py - 8 < plotT + 4 ? c.py + 20 : c.py - 7)) continue;
+      } else {
+        ly = c.py + 19 <= plotB + 2 ? c.py + 19 : ly;
+      }
+    } else {
+      lastLabelRight = lx + vw / 2;
+    }
+
+    ctx.fillStyle = p.fg;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
     ctx.fillText(lbl, lx, ly);
   }
 
   if (showXLabels) {
     ctx.fillStyle = p.muted;
-    ctx.font = `600 12px ${sans}`;
+    ctx.font = `600 11.5px ${sans}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
+    let lastXRight = -Infinity;
     pts.forEach((pt, idx) => {
-      const px = pts.length === 1 ? plotL + plotW / 2 : plotL + (idx / (pts.length - 1)) * plotW;
+      const px = xFor(idx);
       const xw = ctx.measureText(pt.label).width;
       const lx = Math.max(plotL + xw / 2, Math.min(plotR - xw / 2, px));
+      const isLast = idx === pts.length - 1;
+      if (!isLast && lx - xw / 2 < lastXRight + 6) return;
       ctx.fillText(pt.label, lx, plotB + 7);
+      lastXRight = lx + xw / 2;
     });
   }
 }
@@ -957,17 +1096,19 @@ function drawDualScalingPanel(ctx, m, x, y, w, h, p, sans) {
   drawMiniLineChart(ctx, {
     pts,
     values: tgVals,
-    title: 'Decode scaling',
-    unit: 't/s',
+    title: m.tgTag ? `Decode (${m.tgTag})` : 'Decode scaling',
+    unit: 'log₂ ctx   t/s',
     color: p.gen,
     x,
     y,
     w,
     h: topH,
     showXLabels: false,
+    anchorZero: false,
     p,
     sans,
-    fmtVal: (v) => fmtTps(v),
+    fmtTick: (v) => fmtTps(v),
+    fmtPoint: (v) => fmtTps(v),
   });
 
   // Divider between Decode and Prefill/TTFT mini-plots
@@ -985,33 +1126,37 @@ function drawDualScalingPanel(ctx, m, x, y, w, h, p, sans) {
     drawMiniLineChart(ctx, {
       pts,
       values: ppVals,
-      title: 'Prefill scaling',
-      unit: 't/s',
+      title: 'Prefill scaling (pp)',
+      unit: 'log₂ ctx   t/s',
       color: p.read,
       x,
       y: botY,
       w,
       h: botH,
       showXLabels: true,
+      anchorZero: true,
       p,
       sans,
-      fmtVal: (v) => fmtTps(v),
+      fmtTick: (v) => fmtTps(v),
+      fmtPoint: (v, compact) => (compact ? fmtCompactTps(v) : fmtTps(v)),
     });
   } else {
     drawMiniLineChart(ctx, {
       pts,
       values: ttftVals,
       title: 'Cold TTFT scaling',
-      unit: 'latency',
+      unit: 'log₂ ctx   latency',
       color: p.warn,
       x,
       y: botY,
       w,
       h: botH,
       showXLabels: true,
+      anchorZero: true,
       p,
       sans,
-      fmtVal: (v) => fmtMs(v),
+      fmtTick: (v) => fmtMs(v),
+      fmtPoint: (v) => fmtMs(v),
     });
   }
 }

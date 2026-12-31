@@ -107,6 +107,7 @@ test('buildModelComparison builds side-by-side metrics and context curves', () =
   assert.ok(mistral);
   assert.ok(mistral.truncRate > 0);
   assert.equal(mistral.ctxCurve.length, 5);
+  assert.ok(mistral.ctxCurve.some((b) => b.preP50 != null && b.preN > 0));
 });
 
 test('buildReliabilityReport classifies every non-ok request', () => {

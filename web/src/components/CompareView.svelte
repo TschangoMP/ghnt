@@ -9,6 +9,7 @@
   const PALETTE = ['var(--c0)', 'var(--c2)', 'var(--c3)'];
   let showOtherCandidates = $state(false);
   let scopePref = $state('interactive');
+  let ctxMetric = $state('decode');
 
   const syntheticCount = $derived(store.reliability.syntheticCount);
   const interactiveCount = $derived(store.reliability.interactiveCount);
@@ -40,7 +41,8 @@
   const curveChart = $derived.by(() => {
     if (!cmp.items.length) return null;
     const xs = CONTEXT_BINS.map((_, i) => i);
-    const ys = cmp.items.map((item) => item.ctxCurve.map((b) => b.decP50));
+    const field = ctxMetric === 'prefill' ? 'preP50' : ctxMetric === 'ttft' ? 'ttftP50' : 'decP50';
+    const ys = cmp.items.map((item) => item.ctxCurve.map((b) => b[field]));
     const single = cmp.items.length === 1 ? cmp.items[0] : null;
     const series = cmp.items.map((item, i) => ({
       label: `${item.model} (${item.engine})`,
@@ -84,10 +86,25 @@
     const bin = CONTEXT_BINS[v];
     if (!bin) return '';
     if (curveChart?.single) {
-      const n = curveChart.single.ctxCurve[v]?.n || 0;
+      const b = curveChart.single.ctxCurve[v];
+      const n = ctxMetric === 'prefill' ? (b?.preN || 0) : (b?.n || 0);
       return n > 0 ? `${bin.label} (n=${n})` : bin.label;
     }
     return bin.label;
+  }
+
+  function fmtCurveY(v) {
+    if (v == null || !Number.isFinite(v)) return '—';
+    if (ctxMetric === 'ttft') return fmtLat(v);
+    if (ctxMetric === 'prefill') return `${fmtNum(v)} t/s`;
+    return `${v.toFixed(1)} t/s`;
+  }
+
+  function fmtCurvePoint(v) {
+    if (v == null || !Number.isFinite(v)) return '';
+    if (ctxMetric === 'ttft') return fmtLat(v);
+    if (ctxMetric === 'prefill') return fmtNum(v);
+    return v.toFixed(1);
   }
 </script>
 
@@ -254,22 +271,39 @@
   {#if curveChart}
     <section class="panel" aria-labelledby="ctx-deg-title">
       <div class="panel-hdr">
-        <h2 class="panel-title" id="ctx-deg-title">Decode speed by prompt length</h2>
+        <h2 class="panel-title" id="ctx-deg-title">
+          {ctxMetric === 'prefill'
+            ? 'Prefill speed by prompt length'
+            : ctxMetric === 'ttft'
+              ? 'TTFT by prompt length'
+              : 'Decode speed by prompt length'}
+        </h2>
+        <div class="seg seg-sm" role="group" aria-label="Prompt length curve metric">
+          <button type="button" aria-pressed={ctxMetric === 'decode'} onclick={() => { ctxMetric = 'decode'; }}>
+            Decode
+          </button>
+          <button type="button" aria-pressed={ctxMetric === 'prefill'} onclick={() => { ctxMetric = 'prefill'; }}>
+            Prefill
+          </button>
+          <button type="button" aria-pressed={ctxMetric === 'ttft'} onclick={() => { ctxMetric = 'ttft'; }}>
+            TTFT
+          </button>
+        </div>
       </div>
       <UPlotChart
         data={[curveChart.xs, ...curveChart.ys]}
         series={curveChart.series}
         isTime={false}
         discreteX={true}
-        tightY={true}
+        tightY={ctxMetric === 'decode'}
         showPointLabels={cmp.items.length <= 2}
         xLabel="Prompt length"
         height={240}
         xFormat={fmtBinX}
-        yFormat={(v) => (v == null ? '—' : `${v.toFixed(1)} t/s`)}
-        pointLabelFormat={(v) => (v == null ? '' : v.toFixed(1))}
+        yFormat={fmtCurveY}
+        pointLabelFormat={fmtCurvePoint}
         themeKey={store.theme}
-        ariaLabel="Decode speed by prompt length"
+        ariaLabel="Throughput or TTFT by prompt length"
       />
     </section>
   {/if}

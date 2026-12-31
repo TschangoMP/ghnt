@@ -315,8 +315,13 @@ test('buildCardModel includes 6 high-signal tiles, full hardware parts, table ro
 
   const m = buildCardModel(rich);
   assert.equal(m.tiles.length, 6);
+  assert.equal(m.xScale, 'log2');
+  assert.equal(m.tgTag, 'tg256');
+  assert.equal(m.tiles[0].label, 'Decode (tg256)');
+  assert.match(m.tiles[0].sub, /512: 114\.1 → 8K: 138\.2/);
   assert.equal(m.tiles[1].label, 'Prefill (weighted)');
   assert.match(m.tiles[1].sub, /Peak 5,945 at 8K/);
+  assert.match(m.tiles[1].sub2, /512: 1,620 → 8K: 5,945/);
   assert.equal(m.tiles[3].label, 'Warm Cache');
   assert.equal(m.tiles[3].value, '99.5%');
   assert.match(m.tiles[3].sub, /168 ms/);
@@ -329,6 +334,9 @@ test('buildCardModel includes 6 high-signal tiles, full hardware parts, table ro
   assert.match(m.tiles[5].sub, /62°C/);
   assert.match(m.tiles[5].sub2, /218 W/);
   assert.match(m.tiles[5].sub2, /0\.41 tok\/W/);
+  assert.equal(m.chartPoints[0].log2Depth, 9);
+  assert.equal(m.chartPoints[1].log2Depth, 11);
+  assert.equal(m.chartPoints[2].log2Depth, 13);
   assert.ok(m.hwParts.some((p) => p.includes('AMD Ryzen 9 9950X')));
   assert.ok(m.hwParts.includes('linux-x86_64'));
   assert.equal(m.tableRows.length, 4);
@@ -336,18 +344,23 @@ test('buildCardModel includes 6 high-signal tiles, full hardware parts, table ro
   assert.deepEqual(m.warnings, ['Concurrent load']);
   assert.ok(!JSON.stringify(m).includes('·'));
 
-  // Cold-only context sweep switches tile 4 to Depth Scaling retention
+  // Cold-only context sweep switches tile 2 to peak cold depth, tile 4 to Context Retention, and table col to tgDelta
   const coldSweep = {
     ...GOLDEN_DETAIL,
     suite_id: 'context-sweep',
     cache_hit_pct: null,
     warm_ttft_ms: null,
     points: [
-      { ...GOLDEN_DETAIL.points[0], seq: 0, label: 'pp512', target_depth: 512, cold_vs_warm: 'cold', tg_tps: 100.0, cache_hit_pct: 0 },
-      { ...GOLDEN_DETAIL.points[0], seq: 1, label: 'pp32768', target_depth: 32768, cold_vs_warm: 'cold', tg_tps: 80.0, cache_hit_pct: 0 },
+      { ...GOLDEN_DETAIL.points[0], seq: 0, label: 'pp512', target_depth: 512, gen_tokens: 128, cold_vs_warm: 'cold', pp_tps: 1850, tg_tps: 100.0, cache_hit_pct: 0 },
+      { ...GOLDEN_DETAIL.points[0], seq: 1, label: 'pp32768', target_depth: 32768, gen_tokens: 128, cold_vs_warm: 'cold', pp_tps: 11377, tg_tps: 80.0, cache_hit_pct: 0 },
     ],
   };
   const ms = buildCardModel(coldSweep);
-  assert.equal(ms.tiles[3].label, 'Depth Scaling');
+  assert.equal(ms.tiles[0].label, 'Decode (tg128)');
+  assert.equal(ms.tiles[1].label, 'Prefill (pp32K)');
+  assert.equal(ms.tiles[1].value, '11,377 t/s');
+  assert.equal(ms.tiles[3].label, 'Context Retention');
   assert.equal(ms.tiles[3].value, '80%');
+  assert.equal(ms.extraCol, 'tgDelta');
+  assert.equal(ms.chartPoints[1].log2Depth, 15);
 });

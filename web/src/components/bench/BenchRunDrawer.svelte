@@ -109,7 +109,7 @@
       .sort((a, b) => a.target_depth - b.target_depth);
     const uniq = new Set(cold.map((p) => p.target_depth));
     if (uniq.size < 2) return null;
-    const xs = cold.map((p) => p.target_depth);
+    const xs = cold.map((p) => Math.log2(p.target_depth));
     const ys = cold.map((p) => p[chartMetric] ?? null);
     const color =
       chartMetric === 'pp_tps'
@@ -124,6 +124,13 @@
       series: [{ label, color, width: 2 }],
     };
   });
+
+  function fmtLog2Depth(v) {
+    if (v == null || !Number.isFinite(v)) return '';
+    const rounded = Math.round(v);
+    if (Math.abs(v - rounded) > 0.05) return '';
+    return fmtDepthShort(2 ** rounded);
+  }
 
   function fmtChartY(v) {
     if (v == null || !Number.isFinite(v)) return '—';
@@ -387,7 +394,7 @@
       {#if depthChart}
         <section style="display:flex;flex-direction:column;gap:8px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-            <strong style="font-size:13px;">Scaling by prompt depth</strong>
+            <strong style="font-size:13px;">Scaling by context depth (log₂)</strong>
             <div class="seg seg-sm" role="group" aria-label="Depth curve metric">
               <button type="button" aria-pressed={chartMetric === 'tg_tps'} onclick={() => { chartMetric = 'tg_tps'; }}>
                 Decode
@@ -405,15 +412,16 @@
             series={depthChart.series}
             height={170}
             isTime={false}
-            tightY={chartMetric !== 'ttft_ms'}
+            log2X={true}
+            tightY={chartMetric === 'tg_tps'}
             showPointLabels={true}
             showLegend={false}
-            xLabel="Prompt depth"
-            xFormat={(v) => fmtDepthShort(v)}
+            xLabel="Context depth"
+            xFormat={fmtLog2Depth}
             yFormat={fmtChartY}
             pointLabelFormat={(v) => (chartMetric === 'ttft_ms' ? fmtMs(v) : fmtTps(v))}
             themeKey={store.theme}
-            ariaLabel="Throughput or TTFT across prompt depth"
+            ariaLabel="Throughput or TTFT across context depth (log2)"
           />
         </section>
       {/if}

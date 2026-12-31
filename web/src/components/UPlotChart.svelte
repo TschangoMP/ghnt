@@ -8,6 +8,7 @@
     height = 260,
     isTime = true,
     discreteX = false,
+    log2X = false,
     tightY = false,
     showPointLabels = false,
     pointLabelFormat = null,
@@ -98,8 +99,10 @@
     const _stackedDep = stacked;
     const _scatterDep = scatter;
     const _tightYDep = tightY;
+    const _log2XDep = log2X;
     const _showPtsDep = showPointLabels;
     void _tightYDep;
+    void _log2XDep;
     void _showPtsDep;
 
     if (!hostEl) return;
@@ -272,13 +275,19 @@
           time: isTime,
           range: discreteX
             ? (_u, min, max) => (Number.isFinite(min) && Number.isFinite(max) ? [min - 0.5, max + 0.5] : [0, 1])
-            : !isTime
+            : log2X
               ? (_u, min, max) => {
                   if (!Number.isFinite(min) || !Number.isFinite(max)) return [0, 1];
-                  const pad = Math.max((max - min) * 0.06, 1);
-                  return [Math.max(0, min - pad), max + pad];
+                  const pad = Math.max((max - min) * 0.08, 0.35);
+                  return [min - pad, max + pad];
                 }
-              : undefined,
+              : !isTime
+                ? (_u, min, max) => {
+                    if (!Number.isFinite(min) || !Number.isFinite(max)) return [0, 1];
+                    const pad = Math.max((max - min) * 0.06, 1);
+                    return [Math.max(0, min - pad), max + pad];
+                  }
+                : undefined,
         },
         y: {
           auto: true,
@@ -293,9 +302,9 @@
       axes: [
         {
           stroke: muted,
-          space: discreteX ? 48 : isTime ? 116 : 84,
-          incrs: discreteX ? [1, 2, 5, 10, 20, 50] : undefined,
-          grid: { show: false },
+          space: discreteX || log2X ? 48 : isTime ? 116 : 84,
+          incrs: log2X ? [1, 2, 3, 4] : discreteX ? [1, 2, 5, 10, 20, 50] : undefined,
+          grid: { show: log2X, stroke: grid, width: 1, dash: [2, 3] },
           ticks: { show: true, stroke: axisBorder, width: 1, size: 4 },
           font: axisFont,
           values: isTime

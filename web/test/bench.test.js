@@ -291,3 +291,63 @@ test('buildCardModel produces clean depth-curve and agent-cache card specs witho
   assert.equal(ma.isAgentCache, true);
   assert.equal(ma.chartPoints.length, 3);
 });
+
+test('buildCardModel includes 6 high-signal tiles, full hardware parts, table rows, and zero middots', () => {
+  const rich = {
+    ...GOLDEN_DETAIL,
+    cache_hit_pct: 99.5,
+    warm_ttft_ms: 168,
+    extras: {
+      reasoning_mode: 'default',
+      pp_tps_method: 'token_weighted_cold',
+      itl_p50_ms: 6.8,
+      itl_p95_ms: 8.1,
+      tpot_ms: 7.7,
+      validity_warnings: ['concurrent_traffic'],
+    },
+    points: [
+      { ...GOLDEN_DETAIL.points[0], seq: 0, label: 'pp512', target_depth: 512, cold_vs_warm: 'cold', pp_tps: 1620, tg_tps: 114.1, ttft_ms: 410 },
+      { ...GOLDEN_DETAIL.points[0], seq: 1, label: 'pp2048', target_depth: 2048, cold_vs_warm: 'cold', pp_tps: 3820, tg_tps: 135.9, ttft_ms: 890 },
+      { ...GOLDEN_DETAIL.points[0], seq: 2, label: 'pp8192', target_depth: 8192, cold_vs_warm: 'cold', pp_tps: 5945, tg_tps: 138.2, ttft_ms: 2220 },
+      { ...GOLDEN_DETAIL.points[1], seq: 3, label: 'pp8192 (warm)', target_depth: 8192, cold_vs_warm: 'warm', pp_tps: 6100, tg_tps: 138.0, ttft_ms: 168, cache_hit_pct: 99.5 },
+    ],
+  };
+
+  const m = buildCardModel(rich);
+  assert.equal(m.tiles.length, 6);
+  assert.equal(m.tiles[1].label, 'Prefill (weighted)');
+  assert.match(m.tiles[1].sub, /Peak 5,945 at 8K/);
+  assert.equal(m.tiles[3].label, 'Warm Cache');
+  assert.equal(m.tiles[3].value, '99.5%');
+  assert.match(m.tiles[3].sub, /168 ms/);
+  assert.match(m.tiles[3].sub2, /13\.2x/);
+  assert.equal(m.tiles[4].label, 'Token Latency');
+  assert.equal(m.tiles[4].value, '6.8 ms');
+  assert.match(m.tiles[4].sub, /p95 8\.1 ms/);
+  assert.equal(m.tiles[5].label, 'VRAM & Power');
+  assert.match(m.tiles[5].sub, /RAM 48\.0 GB/);
+  assert.match(m.tiles[5].sub, /62°C/);
+  assert.match(m.tiles[5].sub2, /218 W/);
+  assert.match(m.tiles[5].sub2, /0\.41 tok\/W/);
+  assert.ok(m.hwParts.some((p) => p.includes('AMD Ryzen 9 9950X')));
+  assert.ok(m.hwParts.includes('linux-x86_64'));
+  assert.equal(m.tableRows.length, 4);
+  assert.equal(m.extraCol, 'cache');
+  assert.deepEqual(m.warnings, ['Concurrent load']);
+  assert.ok(!JSON.stringify(m).includes('·'));
+
+  // Cold-only context sweep switches tile 4 to Depth Scaling retention
+  const coldSweep = {
+    ...GOLDEN_DETAIL,
+    suite_id: 'context-sweep',
+    cache_hit_pct: null,
+    warm_ttft_ms: null,
+    points: [
+      { ...GOLDEN_DETAIL.points[0], seq: 0, label: 'pp512', target_depth: 512, cold_vs_warm: 'cold', tg_tps: 100.0, cache_hit_pct: 0 },
+      { ...GOLDEN_DETAIL.points[0], seq: 1, label: 'pp32768', target_depth: 32768, cold_vs_warm: 'cold', tg_tps: 80.0, cache_hit_pct: 0 },
+    ],
+  };
+  const ms = buildCardModel(coldSweep);
+  assert.equal(ms.tiles[3].label, 'Depth Scaling');
+  assert.equal(ms.tiles[3].value, '80%');
+});

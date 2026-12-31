@@ -41,6 +41,28 @@ export function quantile(arr, p) {
   return lo === hi ? s[lo] : s[lo] + (s[hi] - s[lo]) * (pos - lo);
 }
 
+const EMBEDDING_MODEL_RE =
+  /(?:^|[/_:-])(?:embed(?:ding)?s?|rerank(?:er)?)(?:[/_:-]|$)|bge-|e5-|nomic-embed|text-embedding|mxbai-embed|snowflake-arctic-embed/i;
+
+export function isEmbeddingModel(model) {
+  return EMBEDDING_MODEL_RE.test(String(model || ''));
+}
+
+const SYNTHETIC_CLIENTS = new Set(['none', 'eval', 'evals', 'bench', 'benchmark', 'curl', 'unknown']);
+
+export function isSyntheticTraffic(rec) {
+  if (!rec) return false;
+  if (rec.interactive) return false;
+  const c = String(rec.client || '').trim().toLowerCase();
+  return SYNTHETIC_CLIENTS.has(c) || c.startsWith('sim:') || c.startsWith('ghnt-bench');
+}
+
+export function fmtFinishLabel(finish) {
+  const raw = String(finish || '').trim();
+  if (!raw || raw.toLowerCase() === 'unlogged') return 'Not reported';
+  return raw;
+}
+
 export function classifyIssue(rec) {
   if (rec.status !== 200) return 'http_error';
   const fin = (rec.finish || '').toLowerCase();
@@ -51,7 +73,7 @@ export function classifyIssue(rec) {
   if (fin.includes('error') || fin.includes('fail') || fin.includes('timeout')) {
     return 'upstream_error';
   }
-  if (rec.out === 0) return 'zero_output';
+  if (rec.out === 0 && !isEmbeddingModel(rec.model)) return 'zero_output';
   return 'ok';
 }
 
@@ -373,6 +395,9 @@ export function buildBuckets(rows, bounds, bucketPref, range, tz, cost = null) {
       errs: 0,
       issues: 0,
       silentIssues: 0,
+      silentTrunc: 0,
+      silentDisc: 0,
+      silentOther: 0,
       cloudMoney: 0,
       cloudMappedTok: 0,
       durS: 0,
@@ -411,7 +436,12 @@ export function buildBuckets(rows, bounds, bucketPref, range, tz, cost = null) {
     b.reqs += 1;
     if (r.status !== 200) b.errs += 1;
     if (r.issue !== 'ok') b.issues += 1;
-    if (r.issue !== 'ok' && r.issue !== 'http_error') b.silentIssues += 1;
+    if (r.issue !== 'ok' && r.issue !== 'http_error') {
+      b.silentIssues += 1;
+      if (r.issue === 'truncated') b.silentTrunc += 1;
+      else if (r.issue === 'disconnect') b.silentDisc += 1;
+      else b.silentOther += 1;
+    }
     if (r.durS != null && r.durS > 0) b.durS += r.durS;
     if (r.interactive) {
       b.interactiveTok += r.total;
@@ -800,30 +830,64 @@ export function buildCacheDiagnostics(rows, cost) {
   };
 }
 
+const PROXY_FALLBACK_ENGINES = new Set(['gateway', 'proxy', 'unknown', 'strata']);
+
 // Flagship View #4: Side-by-Side Model / Quant A/B Comparison
-export function listCandidatePairs(rows) {
+export function listCandidatePairs(rows, { includeNoise = false } = {}) {
   const map = new Map();
   for (const r of rows) {
     const id = `${r.model}::${r.engine}`;
     let g = map.get(id);
     if (!g) {
-      g = { id, model: r.model, engine: r.engine, reqs: 0, total: 0 };
+      g = { id, model: r.model, engine: r.engine, reqs: 0, total: 0, genReqs: 0 };
       map.set(id, g);
     }
     g.reqs += 1;
     g.total += r.total;
+    if (r.out > 0 || (r.decode != null && r.decode > 0)) {
+      g.genReqs += 1;
+    }
   }
-  return Array.from(map.values()).sort((a, b) => b.reqs - a.reqs || b.total - a.total);
+  const all = Array.from(map.values()).sort((a, b) => b.reqs - a.reqs || b.total - a.total);
+
+  // Track models that have at least one concrete inference engine with real generation turns
+  const concreteModels = new Set();
+  for (const g of all) {
+    const mLow = String(g.model || '').trim().toLowerCase();
+    const eLow = String(g.engine || '').trim().toLowerCase();
+    if (mLow && mLow !== 'unknown' && !isEmbeddingModel(g.model) && g.genReqs > 0 && !PROXY_FALLBACK_ENGINES.has(eLow)) {
+      concreteModels.add(g.model);
+    }
+  }
+
+  const annotated = all.map((g) => {
+    const mLow = String(g.model || '').trim().toLowerCase();
+    const eLow = String(g.engine || '').trim().toLowerCase();
+    const isUnknown = !mLow || mLow === 'unknown';
+    const isEmbed = isEmbeddingModel(g.model);
+    const noGen = g.genReqs === 0;
+    const isProxyDup = PROXY_FALLBACK_ENGINES.has(eLow) && concreteModels.has(g.model);
+    const noisy = isUnknown || isEmbed || noGen || isProxyDup;
+    return { ...g, noisy };
+  });
+
+  if (includeNoise) return annotated;
+  const clean = annotated.filter((g) => !g.noisy);
+  return clean.length > 0 ? clean : annotated;
 }
 
-export function buildModelComparison(rows, selectedIds, cost) {
-  const candidates = listCandidatePairs(rows);
+export function buildModelComparison(rows, selectedIds, cost, { includeNoise = false } = {}) {
+  const allCandidates = listCandidatePairs(rows, { includeNoise: true });
+  const cleanCandidates = allCandidates.filter((c) => !c.noisy);
+  const candidates = includeNoise || cleanCandidates.length === 0 ? allCandidates : cleanCandidates;
+  const hiddenCandidates = cleanCandidates.length > 0 ? allCandidates.filter((c) => c.noisy) : [];
   const ids =
     selectedIds && selectedIds.length
       ? selectedIds.filter((id) => candidates.some((c) => c.id === id))
       : candidates.slice(0, 3).map((c) => c.id);
+  const resolvedIds = ids.length ? ids : candidates.slice(0, 3).map((c) => c.id);
 
-  const items = ids.map((id) => {
+  const items = resolvedIds.map((id) => {
     const [model, engine] = id.split('::');
     const sub = rows.filter((r) => r.model === model && r.engine === engine);
     const sum = summarize(sub, cost);
@@ -853,11 +917,24 @@ export function buildModelComparison(rows, selectedIds, cost) {
     };
   });
 
-  return { candidates, selectedIds: ids, items };
+  return { candidates, hiddenCandidates, selectedIds: resolvedIds, items };
 }
 
 // Flagship View #5: Reliability & Silent Failure Breakdown
-export function buildReliabilityReport(rows) {
+export function buildReliabilityReport(rows, { excludeSynthetic = false } = {}) {
+  let syntheticCount = 0;
+  let interactiveCount = 0;
+  const scoped = [];
+  for (const r of rows) {
+    if (isSyntheticTraffic(r)) {
+      syntheticCount += 1;
+      if (!excludeSynthetic) scoped.push(r);
+    } else {
+      interactiveCount += 1;
+      scoped.push(r);
+    }
+  }
+
   const counts = {
     ok: 0,
     http_error: 0,
@@ -870,7 +947,7 @@ export function buildReliabilityReport(rows) {
   const bySource = new Map();
   const samples = [];
 
-  for (const r of rows) {
+  for (const r of scoped) {
     counts[r.issue] = (counts[r.issue] || 0) + 1;
     const fk = `${r.status}:${r.finish}`;
     byFinish.set(fk, (byFinish.get(fk) || 0) + 1);
@@ -919,10 +996,13 @@ export function buildReliabilityReport(rows) {
     })
     .sort((a, b) => b.count - a.count);
 
-  const total = rows.length;
+  const total = scoped.length;
   const totalIssues = total - counts.ok;
   return {
     total,
+    allTotal: rows.length,
+    interactiveCount,
+    syntheticCount,
     counts,
     totalIssues,
     cleanRate: total > 0 ? counts.ok / total : 1,

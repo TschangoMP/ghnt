@@ -11,7 +11,11 @@ import {
   buildTrends,
   decodeRecord,
   evaluateAlerts,
+  fmtFinishLabel,
   groupSessions,
+  isEmbeddingModel,
+  isSyntheticTraffic,
+  listCandidatePairs,
   RANGE_SECONDS,
   summarize,
 } from '../src/lib/metrics.js';
@@ -224,4 +228,59 @@ test('buildTrends computes % growth, New badges, and per-bucket sparklines', () 
   assert.ok(mistral.pctChange > 100);
   assert.equal(qwen.isNew, true);
   assert.equal(qwen.spark.length, buckets.list.length);
+});
+
+test('embedding 200 zero-output is ok while 500 remains http_error, and synthetic traffic scopes cleanly', () => {
+  const dict = {
+    models: ['mistral-5-nano-mxfp4', 'qwen/qwen3-embedding-0.6b', 'unknown'],
+    clients: ['vibe', 'opencode', 'none', 'evals', 'curl'],
+    engines: ['basalt', 'llama.cpp', 'gateway', 'vibe'],
+    vias: ['gateway', 'strata'],
+    finishes: ['stop', 'length', 'unlogged', 'error'],
+  };
+  const rows = [
+    // Normal interactive chat turn
+    [1700001000, 0, 0, 0, 0, 200, 8000, 300, 7500, 120, 3200, 400, 1280, 0, 'ok-1', 's1', 1500],
+    // Successful embedding call (out=0, status=200) -> must NOT be zero_output
+    [1700001010, 1, 1, 1, 0, 200, 12, 0, 0, 0, 50, null, null, 2, 'emb-ok', '', null],
+    // Failed embedding call (status=500) -> still http_error
+    [1700001020, 1, 1, 1, 0, 500, 0, 0, 0, 0, 1200, null, null, 3, 'emb-err', '', null],
+    // Synthetic bench finish=length + curl 401 probe + gateway fallback dup
+    [1700001030, 0, 2, 0, 1, 200, 8192, 256, 0, 0, 4100, 1800, 1320, 1, 'bench-1', '', null],
+    [1700001040, 0, 3, 2, 0, 200, 4096, 256, 0, 0, 3100, 900, 1250, 1, 'eval-1', '', null],
+    [1700001050, 2, 4, 3, 1, 401, 0, 0, 0, 0, 5, null, null, 2, 'probe-1', '', null],
+  ].map((t) => decodeRecord(t, dict, INTERACTIVE));
+
+  assert.equal(isEmbeddingModel('qwen/qwen3-embedding-0.6b'), true);
+  assert.equal(isEmbeddingModel('mistral-5-nano-mxfp4'), false);
+  assert.equal(rows[1].issue, 'ok');
+  assert.equal(rows[2].issue, 'http_error');
+  assert.equal(isSyntheticTraffic(rows[3]), true);
+  assert.equal(isSyntheticTraffic(rows[4]), true);
+  assert.equal(isSyntheticTraffic(rows[5]), true);
+  assert.equal(isSyntheticTraffic(rows[0]), false);
+  assert.equal(fmtFinishLabel('unlogged'), 'Not reported');
+  assert.equal(fmtFinishLabel('stop'), 'stop');
+
+  const scoped = buildReliabilityReport(rows, { excludeSynthetic: true });
+  assert.equal(scoped.syntheticCount, 3);
+  assert.equal(scoped.interactiveCount, 3);
+  assert.equal(scoped.total, 3);
+  assert.equal(scoped.counts.truncated, 0);
+  assert.equal(scoped.counts.zero_output, 0);
+  assert.equal(scoped.counts.http_error, 1);
+
+  const cleanCandidates = listCandidatePairs(rows);
+  assert.deepEqual(
+    cleanCandidates.map((c) => c.id),
+    ['mistral-5-nano-mxfp4::basalt']
+  );
+
+  const cmp = buildModelComparison(rows, [], COST);
+  assert.equal(cmp.candidates.length, 1);
+  assert.equal(cmp.hiddenCandidates.length, 3);
+  assert.equal(cmp.items[0].id, 'mistral-5-nano-mxfp4::basalt');
+
+  const cmpAll = buildModelComparison(rows, [], COST, { includeNoise: true });
+  assert.equal(cmpAll.candidates.length, 4);
 });

@@ -8,6 +8,9 @@
     height = 260,
     isTime = true,
     discreteX = false,
+    tightY = false,
+    showPointLabels = false,
+    pointLabelFormat = null,
     showLegend = true,
     tz = 'UTC',
     xLabel = '',
@@ -94,6 +97,10 @@
     const _seriesDep = series;
     const _stackedDep = stacked;
     const _scatterDep = scatter;
+    const _tightYDep = tightY;
+    const _showPtsDep = showPointLabels;
+    void _tightYDep;
+    void _showPtsDep;
 
     if (!hostEl) return;
     if (!Array.isArray(_dataDep) || !_dataDep.length || !_dataDep[0] || !_dataDep[0].length) {
@@ -102,10 +109,42 @@
     }
 
     const muted = resolveCssColor('var(--muted)');
+    const fg = resolveCssColor('var(--fg)');
     const grid = resolveCssColor('var(--border-soft)');
     const axisBorder = resolveCssColor('var(--border)');
     const width = Math.max(280, Math.floor(hostEl.clientWidth || 720));
     const axisFont = '500 11px "GHNT Display", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+
+    function niceStep(span) {
+      if (!Number.isFinite(span) || span <= 0) return 1;
+      const raw = span / 4;
+      const mag = 10 ** Math.floor(Math.log10(raw));
+      const norm = raw / mag;
+      if (norm <= 1) return 1 * mag;
+      if (norm <= 2) return 2 * mag;
+      if (norm <= 2.5) return 2.5 * mag;
+      if (norm <= 5) return 5 * mag;
+      return 10 * mag;
+    }
+
+    function computeYRange(_u, min, max) {
+      if (!Number.isFinite(max) || max <= 0) return [0, 1];
+      if (_stackedDep) {
+        const step = niceStep(max);
+        return [0, Math.ceil((max * 1.06) / step) * step];
+      }
+      if (tightY && Number.isFinite(min) && min > 0 && max > min) {
+        const spread = Math.max(max - min, max * 0.25);
+        const step = niceStep(spread);
+        const lo = Math.max(0, Math.floor((min - spread * 0.35) / step) * step);
+        const hi = Math.ceil((max + spread * 0.35) / step) * step;
+        return hi > lo ? [lo, hi] : [0, Math.ceil((max * 1.15) / step) * step];
+      }
+      const lo = Math.min(0, Number.isFinite(min) ? min : 0);
+      const step = niceStep(max - lo);
+      const hi = Math.ceil((max * 1.08) / step) * step;
+      return [lo, Math.max(hi, max * 1.08)];
+    }
 
     let plotData = _dataDep;
     let builtSeries;
@@ -233,15 +272,17 @@
           time: isTime,
           range: discreteX
             ? (_u, min, max) => (Number.isFinite(min) && Number.isFinite(max) ? [min - 0.5, max + 0.5] : [0, 1])
-            : undefined,
+            : !isTime
+              ? (_u, min, max) => {
+                  if (!Number.isFinite(min) || !Number.isFinite(max)) return [0, 1];
+                  const pad = Math.max((max - min) * 0.06, 1);
+                  return [Math.max(0, min - pad), max + pad];
+                }
+              : undefined,
         },
         y: {
           auto: true,
-          range: (_u, min, max) => {
-            if (!Number.isFinite(max) || max <= 0) return [0, 1];
-            const lo = _stackedDep ? 0 : Math.min(0, min);
-            return [lo, max * 1.12];
-          },
+          range: computeYRange,
         },
       },
       cursor: {
@@ -275,6 +316,36 @@
       ],
       series: builtSeries,
       hooks: {
+        drawSeries: showPointLabels && !_stackedDep && !_scatterDep
+          ? [
+              (u, sIdx) => {
+                const xs = u.data[0];
+                const ys = u.data[sIdx];
+                if (!xs || !ys || xs.length > 12) return;
+                const dpr = window.devicePixelRatio || 1;
+                const ctx = u.ctx;
+                ctx.save();
+                ctx.font = `600 ${Math.round(11 * dpr)}px "GHNT Display", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+                ctx.fillStyle = fg;
+                ctx.textBaseline = 'bottom';
+                ctx.textAlign = 'center';
+                const leftBound = u.bbox.left + 18 * dpr;
+                const rightBound = u.bbox.left + u.bbox.width - 18 * dpr;
+                const topBound = u.bbox.top + 14 * dpr;
+                const yOffset = (sIdx % 2 === 1 ? -10 : 18) * dpr;
+                for (let i = 0; i < xs.length; i++) {
+                  const xv = xs[i];
+                  const yv = ys[i];
+                  if (xv == null || yv == null || !Number.isFinite(yv)) continue;
+                  const cx = Math.max(leftBound, Math.min(rightBound, u.valToPos(xv, 'x', true)));
+                  const cy = Math.max(topBound, u.valToPos(yv, 'y', true) + yOffset);
+                  const txt = pointLabelFormat ? pointLabelFormat(yv) : yFormat(yv);
+                  if (txt) ctx.fillText(txt, cx, cy);
+                }
+                ctx.restore();
+              },
+            ]
+          : [],
         setSelect: enableBrush && onBrush
           ? [
               (u) => {

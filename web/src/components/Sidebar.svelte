@@ -167,8 +167,8 @@
                     ? `${store.bench.status.step_index}/${store.bench.status.step_total}`
                     : 'Run'}
                 </span>
-              {:else if item.id === 'reliability' && store.summary.totalIssues > 0}
-                <span class="view-count has-issue" title="{store.summary.totalIssues} issues in window">{store.summary.totalIssues}</span>
+              {:else if item.id === 'reliability' && store.reliabilityIssueCount > 0}
+                <span class="view-count has-issue" title="{store.reliabilityIssueCount} issues in window">{store.reliabilityIssueCount}</span>
               {/if}
             {/if}
           </button>

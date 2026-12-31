@@ -102,7 +102,9 @@
     <footer class="foot">
       <div class="foot-group">
         <span>{store.meta.tz}</span>
-        <span>Reference prices: {store.meta.cost.snapshot_date || 'bundled'}</span>
+        {#if store.view !== 'bench'}
+          <span>Reference prices: {store.meta.cost.snapshot_date || 'bundled'}</span>
+        {/if}
       </div>
       <div class="foot-group num">
         {#if store.meta.db_path && store.meta.db_path !== 'memory'}

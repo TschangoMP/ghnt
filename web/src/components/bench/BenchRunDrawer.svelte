@@ -27,6 +27,7 @@
   let cardTheme = $state('dark');
   let chartMetric = $state('tg_tps');
   let copiedMd = $state(false);
+  let copiedId = $state(false);
   let confirmDelete = $state(false);
   let confirmTimer = null;
 
@@ -36,6 +37,7 @@
     if (isOpen && !dlg.open) {
       confirmDelete = false;
       copiedMd = false;
+      copiedId = false;
       cardTheme = store.theme === 'light' ? 'light' : 'dark';
       dlg.showModal();
     } else if (!isOpen && dlg.open) {
@@ -45,7 +47,19 @@
 
   $effect(() => {
     if (cardPreviewOpen && cardCanvas && detail) {
-      renderBenchCard(cardCanvas, detail, { theme: cardTheme });
+      const canvasEl = cardCanvas;
+      const runDetail = detail;
+      const themeMode = cardTheme;
+      renderBenchCard(canvasEl, runDetail, { theme: themeMode });
+      let cancelled = false;
+      if (typeof document !== 'undefined' && document.fonts?.ready) {
+        document.fonts.ready.then(() => {
+          if (!cancelled && canvasEl.isConnected) {
+            renderBenchCard(canvasEl, runDetail, { theme: themeMode });
+          }
+        });
+      }
+      return () => { cancelled = true; };
     }
   });
 
@@ -123,10 +137,41 @@
     store.announce('Downloaded benchmark stat card PNG');
   }
 
+  function onOpenCardFullSize() {
+    if (!cardCanvas) return;
+    const openUrl = (url, revoke) => {
+      window.open(url, '_blank', 'noopener');
+      if (revoke) setTimeout(() => URL.revokeObjectURL(url), 60000);
+    };
+    if (cardCanvas.toBlob) {
+      cardCanvas.toBlob((blob) => {
+        if (!blob) return;
+        openUrl(URL.createObjectURL(blob), true);
+      }, 'image/png');
+    } else {
+      openUrl(cardCanvas.toDataURL('image/png'), false);
+    }
+  }
+
+  function copyRunId() {
+    if (!detail?.id) return;
+    const done = () => {
+      copiedId = true;
+      store.announce('Copied run ID');
+      setTimeout(() => { copiedId = false; }, 1600);
+    };
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(detail.id).then(done).catch(() => fallbackCopy(detail.id, done));
+    } else {
+      fallbackCopy(detail.id, done);
+    }
+  }
+
   function warningLabel(code) {
     if (code === 'concurrent_traffic') return 'Concurrent traffic';
     if (code === 'thermal_throttle') return 'Thermal throttle (>=83°C)';
     if (code === 'low_ram_headroom') return 'Low RAM headroom';
+    if (code === 'reasoning_budget') return 'Reasoning budget reached; try --no-think';
     return code;
   }
 
@@ -270,7 +315,7 @@
           </span>
         </div>
         <div class="kv-item">
-          <span class="kv-k">Prefill</span>
+          <span class="kv-k">{detail.extras?.pp_tps_method === 'token_weighted_cold' ? 'Prefill (weighted)' : 'Prefill'}</span>
           <span class="kv-v num txt-read">
             {detail.pp_tps != null ? `${fmtTps(detail.pp_tps, detail.pp_stddev)} t/s` : '—'}
           </span>
@@ -360,10 +405,13 @@
             series={depthChart.series}
             height={170}
             isTime={false}
+            tightY={chartMetric !== 'ttft_ms'}
+            showPointLabels={true}
             showLegend={false}
             xLabel="Prompt depth"
             xFormat={(v) => fmtDepthShort(v)}
             yFormat={fmtChartY}
+            pointLabelFormat={(v) => (chartMetric === 'ttft_ms' ? fmtMs(v) : fmtTps(v))}
             themeKey={store.theme}
             ariaLabel="Throughput or TTFT across prompt depth"
           />
@@ -374,7 +422,7 @@
         <section style="display:flex;flex-direction:column;gap:8px;">
           <strong style="font-size:13px;">Measured points</strong>
           <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-          <div class="tbl-wrap bench-sub-tbl" tabindex="0" role="region" aria-label="Per-depth breakdown">
+          <div class="tbl-wrap tbl-compact bench-sub-tbl" tabindex="0" role="region" aria-label="Per-depth breakdown">
             <table>
               <thead>
                 <tr>
@@ -432,6 +480,23 @@
           <span class="kv-k">Duration</span>
           <span class="kv-v num">{detail.duration_ms ? fmtDurMs(detail.duration_ms) : '—'}</span>
         </div>
+        {#if detail.peak_ram_bytes != null && detail.peak_ram_bytes > 0}
+          <div class="kv-item">
+            <span class="kv-k">Peak RAM</span>
+            <span class="kv-v num">
+              {fmtGb(detail.peak_ram_bytes)}
+              {#if detail.ram_total_bytes > 0}
+                <span class="muted" style="font-weight:450;"> / {fmtGb(detail.ram_total_bytes)}</span>
+              {/if}
+            </span>
+          </div>
+        {/if}
+        {#if detail.avg_power_w != null}
+          <div class="kv-item">
+            <span class="kv-k">Avg GPU power</span>
+            <span class="kv-v num">{detail.avg_power_w.toFixed(0)} W</span>
+          </div>
+        {/if}
         {#if detail.peak_temp_c != null}
           <div class="kv-item">
             <span class="kv-k">Peak GPU temp</span>
@@ -446,14 +511,34 @@
             </span>
           </div>
         {/if}
-        <div class="kv-item">
-          <span class="kv-k">Reasoning</span>
-          <span class="kv-v">{reasoningLabel(detail.extras?.reasoning_mode)}</span>
-        </div>
-        <div class="kv-item">
-          <span class="kv-k">Run ID</span>
-          <span class="kv-v mono" title={detail.id}>{detail.id}</span>
-        </div>
+        {#if detail.cpu_model}
+          <div class="kv-item">
+            <span class="kv-k">CPU</span>
+            <span class="kv-v" title={detail.cpu_model}>{detail.cpu_model}</span>
+          </div>
+        {/if}
+        {#if detail.extras?.reasoning_chunks != null || detail.extras?.answer_chunks != null}
+          <div class="kv-item" title="Reasoning and answer stream chunks">
+            <span class="kv-k">Reason / answer chunks</span>
+            <span class="kv-v num">
+              {detail.extras?.reasoning_chunks ?? '—'} / {detail.extras?.answer_chunks ?? '—'}
+            </span>
+          </div>
+        {/if}
+        {#if detail.extras?.reasoning_mode && detail.extras.reasoning_mode !== 'default'}
+          <div class="kv-item">
+            <span class="kv-k">Reasoning</span>
+            <span class="kv-v">{reasoningLabel(detail.extras?.reasoning_mode)}</span>
+          </div>
+        {/if}
+      </div>
+
+      <div class="bench-id-strip">
+        <span class="muted">Run ID</span>
+        <code class="mono" title={detail.id}>{detail.id.length > 16 ? `${detail.id.slice(0, 8)}…${detail.id.slice(-6)}` : detail.id}</code>
+        <button type="button" class="btn btn-sm btn-ghost" onclick={copyRunId}>
+          {copiedId ? 'Copied' : 'Copy ID'}
+        </button>
       </div>
 
       {#if detail.notes}
@@ -470,7 +555,7 @@
         <summary>Shareable stat card (1200×630 PNG)</summary>
         {#if cardPreviewOpen}
           <div class="bench-card-preview">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
               <div class="seg seg-sm" role="group" aria-label="Card theme">
                 <button type="button" aria-pressed={cardTheme === 'dark'} onclick={() => { cardTheme = 'dark'; }}>
                   Dark
@@ -479,9 +564,14 @@
                   Light
                 </button>
               </div>
-              <button type="button" class="btn btn-sm" onclick={onDownloadPng}>
-                Download PNG
-              </button>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <button type="button" class="btn btn-sm" onclick={onOpenCardFullSize}>
+                  Full size
+                </button>
+                <button type="button" class="btn btn-sm" onclick={onDownloadPng}>
+                  Download PNG
+                </button>
+              </div>
             </div>
             <canvas bind:this={cardCanvas} class="bench-card-canvas" aria-label="Benchmark stat card preview"></canvas>
           </div>

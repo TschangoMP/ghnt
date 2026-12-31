@@ -1,14 +1,17 @@
 <script>
   import { engineDisplayName, fmtCtx, fmtGb, fmtMs, fmtPct, fmtTps, fmtTtfa } from '../../lib/benchExport.js';
+  import { fmtDate } from '../../lib/format.js';
   import EntityIcon from '../EntityIcon.svelte';
 
   let { store } = $props();
 
-  const COL_STORAGE = 'ghnt-bench-best-cols-v1';
+  const COL_STORAGE = 'ghnt-bench-best-cols-v2';
   const DEFAULT_COLS = {
     ttfa: false,
-    cache: false,
-    tokW: false,
+    cache: true,
+    tokW: true,
+    itl: false,
+    date: true,
     harness: false,
     hardware: false,
   };
@@ -44,7 +47,12 @@
       bench.suiteId === 'harness-cli' ||
       bench.suiteId === 'agent-cache'
   );
-  const showCacheCol = $derived(cols.cache || bench.suiteId === 'agent-cache');
+  const hasAnyCache = $derived(
+    items.some((it) => rowVal(it, 'cache_hit_pct') != null || it.run.warm_ttft_ms != null)
+  );
+  const hasAnyTokW = $derived(items.some((it) => rowVal(it, 'tok_per_watt') != null));
+  const showCacheCol = $derived((cols.cache && hasAnyCache) || bench.suiteId === 'agent-cache');
+  const showTokWCol = $derived(cols.tokW && hasAnyTokW);
 
   const suiteOptions = $derived.by(() => {
     const map = new Map([
@@ -100,7 +108,9 @@
       ttfa: rowVal(item, 'ttfa_ms'),
       ttfaTrunc: rowTtfaTruncated(item),
       cache: rowVal(item, 'cache_hit_pct'),
+      warmTtft: bench.depth == null ? (item.run.warm_ttft_ms ?? null) : null,
       tokW: rowVal(item, 'tok_per_watt'),
+      itl: item.point?.extras?.itl_p50_ms ?? item.run.extras?.itl_p50_ms ?? null,
       vram: rowVal(item, 'peak_vram_bytes'),
     }))
   );
@@ -208,11 +218,19 @@
         </label>
         <label class="col-opt">
           <input type="checkbox" checked={cols.cache} onchange={() => toggleCol('cache')} />
-          <span>Cache hit</span>
+          <span>Warm cache</span>
         </label>
         <label class="col-opt">
           <input type="checkbox" checked={cols.tokW} onchange={() => toggleCol('tokW')} />
           <span>Tok/W</span>
+        </label>
+        <label class="col-opt">
+          <input type="checkbox" checked={cols.itl} onchange={() => toggleCol('itl')} />
+          <span>ITL p50</span>
+        </label>
+        <label class="col-opt">
+          <input type="checkbox" checked={cols.date} onchange={() => toggleCol('date')} />
+          <span>Date</span>
         </label>
         <label class="col-opt">
           <input type="checkbox" checked={cols.harness} onchange={() => toggleCol('harness')} />
@@ -270,13 +288,18 @@
               </button>
             </th>
             <th scope="col" class="r" aria-sort={metricSortAttr('pp_tps')}>
-              <button type="button" class="th-sort" title="Rank by prefill speed" onclick={() => bench.setMetric('pp_tps')}>
-                <span>Prefill</span>
+              <button
+                type="button"
+                class="th-sort"
+                title={bench.depth == null ? 'Rank by summary prefill speed across cold depths. Select a prompt depth filter to compare pp512, pp2048, or pp8192 individually.' : 'Rank by prefill speed at this depth'}
+                onclick={() => bench.setMetric('pp_tps')}
+              >
+                <span>{bench.depth == null ? 'Prefill (avg)' : 'Prefill'}</span>
                 <span class="sort-ind" aria-hidden="true">{bench.metric === 'pp_tps' ? '↓' : '↕'}</span>
               </button>
             </th>
             <th scope="col" class="r" aria-sort={metricSortAttr('ttft_ms')}>
-              <button type="button" class="th-sort" title="Rank by TTFT" onclick={() => bench.setMetric('ttft_ms')}>
+              <button type="button" class="th-sort" title="Rank by cold TTFT" onclick={() => bench.setMetric('ttft_ms')}>
                 <span>TTFT</span>
                 <span class="sort-ind" aria-hidden="true">{bench.metric === 'ttft_ms' ? '↑' : '↕'}</span>
               </button>
@@ -291,15 +314,18 @@
             {/if}
             {#if showCacheCol}
               <th scope="col" class="r" aria-sort={metricSortAttr('cache_hit_pct')}>
-                <button type="button" class="th-sort" title="Rank by cache hit rate" onclick={() => bench.setMetric('cache_hit_pct')}>
-                  <span>Cache</span>
+                <button type="button" class="th-sort" title="Rank by warm prefix cache hit rate" onclick={() => bench.setMetric('cache_hit_pct')}>
+                  <span>Warm cache</span>
                   <span class="sort-ind" aria-hidden="true">{bench.metric === 'cache_hit_pct' ? '↓' : '↕'}</span>
                 </button>
               </th>
             {/if}
-            {#if cols.tokW}
+            {#if cols.itl}
+              <th scope="col" class="r" title="Median inter-token latency">ITL p50</th>
+            {/if}
+            {#if showTokWCol}
               <th scope="col" class="r" aria-sort={metricSortAttr('tok_per_watt')}>
-                <button type="button" class="th-sort" title="Rank by tokens per watt" onclick={() => bench.setMetric('tok_per_watt')}>
+                <button type="button" class="th-sort" title="Rank by decode tokens per watt" onclick={() => bench.setMetric('tok_per_watt')}>
                   <span>Tok/W</span>
                   <span class="sort-ind" aria-hidden="true">{bench.metric === 'tok_per_watt' ? '↓' : '↕'}</span>
                 </button>
@@ -311,6 +337,9 @@
                 <span class="sort-ind" aria-hidden="true">{bench.metric === 'peak_vram_bytes' ? '↑' : '↕'}</span>
               </button>
             </th>
+            {#if cols.date}
+              <th scope="col" class="r">Date</th>
+            {/if}
             {#if showHardwareCol}
               <th scope="col">Hardware</th>
             {/if}
@@ -339,21 +368,23 @@
                   <EntityIcon kind="model" name={row.r.model} customIcons={store.meta.custom_icons} size={22} />
                   <div class="bench-model-txt">
                     <span class="bench-model-name" title={row.r.model}>{row.r.model}</span>
-                    {#if row.stack.length > 0 || row.item.run_count_in_group > 1 || row.r.source === 'imported_json'}
-                      <span class="bench-stack-meta">
-                        {#if row.r.source === 'imported_json'}
-                          <span class="pill">Imported</span>
-                        {/if}
+                    <span class="bench-stack-meta">
+                      {#if row.r.source === 'imported_json'}
+                        <span class="pill">Imported</span>
+                      {/if}
+                      {#if row.stack.length > 0}
                         {#each row.stack as part (part)}
                           <span>{part}</span>
                         {/each}
-                        {#if row.item.run_count_in_group > 1}
-                          <span title="Best of {row.item.run_count_in_group} completed runs for this stack">
-                            {row.item.run_count_in_group} runs
-                          </span>
-                        {/if}
-                      </span>
-                    {/if}
+                      {:else}
+                        <span>Unrecorded config</span>
+                      {/if}
+                      {#if row.item.run_count_in_group > 1}
+                        <span title="Best of {row.item.run_count_in_group} completed runs for this stack">
+                          {row.item.run_count_in_group} runs
+                        </span>
+                      {/if}
+                    </span>
                   </div>
                 </div>
               </td>
@@ -391,12 +422,27 @@
                 </td>
               {/if}
               {#if showCacheCol}
-                <td class="r num txt-cache">{row.cache != null ? fmtPct(row.cache) : '—'}</td>
+                <td class="r num">
+                  {#if row.cache != null || row.warmTtft != null}
+                    <span class="txt-cache">{row.cache != null ? fmtPct(row.cache) : '—'}</span>
+                    {#if row.warmTtft != null}
+                      <span class="muted" style="font-size:11.5px;margin-left:5px;">{fmtMs(row.warmTtft)}</span>
+                    {/if}
+                  {:else}
+                    <span class="muted">—</span>
+                  {/if}
+                </td>
               {/if}
-              {#if cols.tokW}
+              {#if cols.itl}
+                <td class="r num muted">{row.itl != null ? `${row.itl.toFixed(1)} ms` : '—'}</td>
+              {/if}
+              {#if showTokWCol}
                 <td class="r num">{row.tokW != null ? row.tokW.toFixed(2) : '—'}</td>
               {/if}
               <td class="r num">{row.vram != null ? fmtGb(row.vram) : '—'}</td>
+              {#if cols.date}
+                <td class="r num muted">{fmtDate(row.r.ts, store.meta.tz)}</td>
+              {/if}
               {#if showHardwareCol}
                 <td class="muted" style="max-width:250px;overflow:hidden;text-overflow:ellipsis;" title={row.r.hardware_label}>
                   {row.r.hardware_label || '—'}

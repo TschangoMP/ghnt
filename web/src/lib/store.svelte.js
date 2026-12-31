@@ -22,6 +22,7 @@ import {
   evaluateAlerts,
   filterBase,
   groupSessions,
+  isSyntheticTraffic,
   rangeBounds,
   summarize,
 } from './metrics.js';
@@ -282,6 +283,13 @@ export function createGhntStore(initialPayload) {
   // Derived analytics
   const summary = $derived(summarize(currentRows, payloadMeta.cost));
   const prevSummary = $derived(previousRows ? summarize(previousRows, payloadMeta.cost) : null);
+  const interactiveSummary = $derived.by(() => {
+    if (cls !== 'all') return null;
+    const filtered = currentRows.filter((r) => !isSyntheticTraffic(r));
+    return filtered.length > 0 && filtered.length < currentRows.length
+      ? summarize(filtered, payloadMeta.cost)
+      : null;
+  });
   const buckets = $derived(buildBuckets(currentRows, bounds, bucketMode, range, payloadMeta.tz, payloadMeta.cost));
   const sparklines = $derived(buildSparklines(buckets.list));
   const matrix = $derived(buildMatrix(currentRows, payloadMeta.cost));
@@ -293,10 +301,12 @@ export function createGhntStore(initialPayload) {
   const comparison = $derived(buildModelComparison(currentRows, compareIds, payloadMeta.cost));
   const reliability = $derived(buildReliabilityReport(currentRows));
 
-  // Alerts & health diagnostics
+  // Alerts & health diagnostics (avoid tripping truncation alerts on synthetic bench/eval runs)
+  const alertSummary = $derived(interactiveSummary || summary);
   const activeAlerts = $derived(
-    evaluateAlerts(summary, runtime, thresholds).filter((a) => !dismissedAlerts[a.id])
+    evaluateAlerts(alertSummary, runtime, thresholds).filter((a) => !dismissedAlerts[a.id])
   );
+  const reliabilityIssueCount = $derived(alertSummary.totalIssues);
 
   const healthDegraded = $derived.by(() => {
     if (!health) return null;
@@ -717,6 +727,7 @@ export function createGhntStore(initialPayload) {
     get health() { return health; },
     get healthDegraded() { return healthDegraded; },
     get activeAlerts() { return activeAlerts; },
+    get reliabilityIssueCount() { return reliabilityIssueCount; },
 
     get view() { return view; },
     get range() { return range; },

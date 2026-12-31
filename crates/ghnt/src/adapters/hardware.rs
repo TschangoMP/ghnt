@@ -76,12 +76,21 @@ impl HardwareProber {
     }
 
     pub fn probe(&self) -> HardwareSnapshot {
+        self.probe_inner(true)
+    }
+
+    /// Probe host telemetry without touching NVML or other GPU interfaces.
+    pub fn probe_host(&self) -> HardwareSnapshot {
+        self.probe_inner(false)
+    }
+
+    fn probe_inner(&self, include_gpu: bool) -> HardwareSnapshot {
         if !self.enabled {
             return HardwareSnapshot::default();
         }
         let mut snap = HardwareSnapshot::default();
 
-        if self.use_gpu {
+        if include_gpu && self.use_gpu {
             let mut gpus = self.probe_gpus_nvml().unwrap_or_else(probe_gpus_nvidia_smi);
             if gpus.is_empty() {
                 gpus = probe_gpus_amdgpu_sysfs(Path::new("/sys/class/drm"));

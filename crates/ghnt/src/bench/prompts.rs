@@ -77,21 +77,6 @@ impl PromptCalibrator {
         })
     }
 
-    /// Fit from a single `/tokenize` measurement of the body plus a conservative template overhead estimate.
-    pub fn from_tokenize_ratio(body_chars: usize, body_tokens: usize) -> Option<Self> {
-        if body_chars < 64 || body_tokens < 16 {
-            return None;
-        }
-        let slope = body_chars as f64 / body_tokens as f64;
-        if !slope.is_finite() || !(1.2..=12.0).contains(&slope) {
-            return None;
-        }
-        Some(Self {
-            chars_per_token: slope,
-            overhead_tokens: 24.0,
-        })
-    }
-
     /// Compute target synthetic body character count for a desired total `prompt_tokens`.
     pub fn target_body_chars(&self, target_tokens: usize, wrapper_chars: usize) -> usize {
         let total_chars =
@@ -145,6 +130,69 @@ pub fn generate_synthetic_body(target_chars: usize, seed: u64) -> String {
     out
 }
 
+/// A chat message used by the benchmark client. Prompt contents are request-local and are never
+/// persisted in benchmark run records.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatMessage {
+    pub role: &'static str,
+    pub content: String,
+}
+
+impl ChatMessage {
+    fn new(role: &'static str, content: String) -> Self {
+        Self { role, content }
+    }
+}
+
+/// Structured prompt messages plus the character counts used by prompt calibration.
+#[derive(Debug, Clone)]
+pub struct PromptMessages {
+    pub messages: Vec<ChatMessage>,
+    pub total_chars: usize,
+}
+
+impl PromptMessages {
+    pub fn final_user(&self) -> &str {
+        self.messages
+            .last()
+            .map(|m| m.content.as_str())
+            .unwrap_or("")
+    }
+}
+
+fn prompt_suffix(gen_tokens: usize, is_warm_followup: bool) -> String {
+    let target_words = (gen_tokens + 96).max(128);
+    if is_warm_followup {
+        format!(
+            "\n\nFollow-up: Using the technical corpus above, continue writing at least {target_words} words of continuous plain-text engineering prose describing pipeline scheduling, memory bandwidth, and cache locality. Do not stop early or use bullet lists."
+        )
+    } else {
+        format!(
+            "\n\nTask: Using the technical corpus above as context, write at least {target_words} words of continuous plain-text engineering prose describing pipeline scheduling, memory bandwidth, and cache locality. Do not stop early or use bullet lists."
+        )
+    }
+}
+
+/// Construct structured messages with a stable system prefix and a short final user instruction.
+/// The system content starts at byte 0 with the cold nonce; warm follow-ups reuse that exact content.
+pub fn assemble_prompt_messages(
+    prefix_tag: &str,
+    body: &str,
+    gen_tokens: usize,
+    is_warm_followup: bool,
+) -> PromptMessages {
+    let system_content = format!("{prefix_tag}{body}");
+    let user_content = prompt_suffix(gen_tokens, is_warm_followup);
+    let total_chars = system_content.len() + user_content.len();
+    PromptMessages {
+        messages: vec![
+            ChatMessage::new("system", system_content),
+            ChatMessage::new("user", user_content),
+        ],
+        total_chars,
+    }
+}
+
 /// Construct the byte-0 prefix + synthetic body + continuous-output prompt suffix.
 ///
 /// Cold reps place `nonce` at byte 0 (`[bench-nonce:<nonce>] `) so radix/prefix caches cannot
@@ -157,16 +205,7 @@ pub fn assemble_prompt(
     gen_tokens: usize,
     is_warm_followup: bool,
 ) -> String {
-    let target_words = (gen_tokens + 96).max(128);
-    let suffix = if is_warm_followup {
-        format!(
-            "\n\nFollow-up: Using the technical corpus above, continue writing at least {target_words} words of continuous plain-text engineering prose describing pipeline scheduling, memory bandwidth, and cache locality. Do not stop early or use bullet lists."
-        )
-    } else {
-        format!(
-            "\n\nTask: Using the technical corpus above as context, write at least {target_words} words of continuous plain-text engineering prose describing pipeline scheduling, memory bandwidth, and cache locality. Do not stop early or use bullet lists."
-        )
-    };
+    let suffix = prompt_suffix(gen_tokens, is_warm_followup);
     let mut prompt = String::with_capacity(prefix_tag.len() + body.len() + suffix.len() + 2);
     prompt.push_str(prefix_tag);
     prompt.push_str(body);
@@ -209,16 +248,9 @@ pub fn generate_agent_prefix_body(target_chars: usize, seed: u64) -> String {
     out
 }
 
-/// Build an `agent-cache` turn reusing the exact byte-0 `prefix_tag` and `agent_prefix` across
-/// cold, warm, and parked turns while varying only the trailing user turn.
-pub fn assemble_agent_turn(
-    prefix_tag: &str,
-    agent_prefix: &str,
-    gen_tokens: usize,
-    turn_mode: &str,
-) -> String {
+fn agent_turn_tail(gen_tokens: usize, turn_mode: &str) -> String {
     let target_words = (gen_tokens + 96).max(128);
-    let turn_tail = match turn_mode {
+    match turn_mode {
         "warm" => format!(
             "\n\nUser (Turn 2): Continue the architecture review of the workspace above. Write at least {target_words} words of continuous plain-text prose covering concurrency, buffering, and error recovery without stopping early."
         ),
@@ -228,7 +260,37 @@ pub fn assemble_agent_turn(
         _ => format!(
             "\n\nUser (Turn 1): Review the workspace context above. Write at least {target_words} words of continuous plain-text prose summarizing data flow, scheduling, and memory layout without stopping early."
         ),
-    };
+    }
+}
+
+/// Build structured agent messages with a stable system prefix and one final user turn.
+pub fn assemble_agent_turn_messages(
+    prefix_tag: &str,
+    agent_prefix: &str,
+    gen_tokens: usize,
+    turn_mode: &str,
+) -> PromptMessages {
+    let system_content = format!("{prefix_tag}{agent_prefix}");
+    let user_content = agent_turn_tail(gen_tokens, turn_mode);
+    let total_chars = system_content.len() + user_content.len();
+    PromptMessages {
+        messages: vec![
+            ChatMessage::new("system", system_content),
+            ChatMessage::new("user", user_content),
+        ],
+        total_chars,
+    }
+}
+
+/// Build an `agent-cache` turn reusing the exact byte-0 `prefix_tag` and `agent_prefix` across
+/// cold, warm, and parked turns while varying only the trailing user turn.
+pub fn assemble_agent_turn(
+    prefix_tag: &str,
+    agent_prefix: &str,
+    gen_tokens: usize,
+    turn_mode: &str,
+) -> String {
+    let turn_tail = agent_turn_tail(gen_tokens, turn_mode);
     let mut prompt =
         String::with_capacity(prefix_tag.len() + agent_prefix.len() + turn_tail.len() + 2);
     prompt.push_str(prefix_tag);
@@ -252,19 +314,25 @@ mod tests {
 
     #[test]
     fn two_point_calibration_hits_within_three_percent_despite_template_overhead() {
-        // Simulated chat tokenizer: constant 47-token template overhead + 1 token per 5.15 chars.
-        let fake_tokenize =
-            |text: &str| -> usize { 47 + ((text.len() as f64) / 5.15).round() as usize };
+        // Simulated chat tokenizer: constant 47-token structured-message overhead + 1 token per 5.15 chars.
+        let fake_tokenize = |prompt: &PromptMessages| -> usize {
+            let text = prompt
+                .messages
+                .iter()
+                .map(|message| message.content.as_str())
+                .collect::<String>();
+            47 + ((text.len() as f64) / 5.15).round() as usize
+        };
 
         let tag1 = cold_nonce_tag("cal-1");
         let tag2 = cold_nonce_tag("cal-2");
-        let p1 = assemble_prompt(&tag1, &generate_synthetic_body(600, 101), 16, false);
-        let p2 = assemble_prompt(&tag2, &generate_synthetic_body(2800, 102), 16, false);
+        let p1 = assemble_prompt_messages(&tag1, &generate_synthetic_body(600, 101), 16, false);
+        let p2 = assemble_prompt_messages(&tag2, &generate_synthetic_body(2800, 102), 16, false);
 
         let cal = PromptCalibrator::fit_two_point(
-            p1.len(),
+            p1.total_chars,
             fake_tokenize(&p1),
-            p2.len(),
+            p2.total_chars,
             fake_tokenize(&p2),
         )
         .expect("calibration fit");
@@ -273,7 +341,8 @@ mod tests {
             let tag = cold_nonce_tag("rep-a1b2c3d4");
             let wrap = wrapper_char_len(&tag, 256, false);
             let body_chars = cal.target_body_chars(target, wrap);
-            let prompt = assemble_prompt(&tag, &generate_synthetic_body(body_chars, 7), 256, false);
+            let prompt =
+                assemble_prompt_messages(&tag, &generate_synthetic_body(body_chars, 7), 256, false);
             let actual = fake_tokenize(&prompt);
             let rel_err = (actual as f64 - target as f64).abs() / target as f64;
             assert!(
@@ -281,6 +350,44 @@ mod tests {
                 "target={target} actual={actual} rel_err={rel_err:.4}"
             );
         }
+    }
+
+    #[test]
+    fn structured_prompts_keep_system_prefix_stable_across_warm_followup() {
+        let body = generate_synthetic_body(1200, 42);
+        let tag = cold_nonce_tag("uuid-1111");
+        let cold = assemble_prompt_messages(&tag, &body, 128, false);
+        let warm = assemble_prompt_messages(&tag, &body, 128, true);
+
+        assert_eq!(cold.messages.len(), 2);
+        assert_eq!(cold.messages[0].role, "system");
+        assert_eq!(cold.messages[1].role, "user");
+        assert!(cold.messages[0]
+            .content
+            .starts_with("[bench-nonce:uuid-1111] "));
+        assert_eq!(cold.messages[0].content, warm.messages[0].content);
+        assert!(cold.messages[1].content.contains("Task:"));
+        assert!(warm.messages[1].content.contains("Follow-up:"));
+        assert_eq!(
+            cold.total_chars,
+            assemble_prompt(&tag, &body, 128, false).len()
+        );
+    }
+
+    #[test]
+    fn structured_agent_turns_share_prefix_and_vary_only_final_user_turn() {
+        let prefix = generate_agent_prefix_body(1200, 7);
+        let tag = "[bench-agent:test] ";
+        let cold = assemble_agent_turn_messages(tag, &prefix, 192, "cold");
+        let warm = assemble_agent_turn_messages(tag, &prefix, 192, "warm");
+        let parked = assemble_agent_turn_messages(tag, &prefix, 192, "parked");
+
+        assert_eq!(cold.messages[0].content, warm.messages[0].content);
+        assert_eq!(cold.messages[0].content, parked.messages[0].content);
+        assert!(cold.messages[1].content.contains("User (Turn 1)"));
+        assert!(warm.messages[1].content.contains("User (Turn 2)"));
+        assert!(parked.messages[1].content.contains("User (Turn 3)"));
+        assert!(!cold.messages[1].content.contains(&prefix));
     }
 
     #[test]

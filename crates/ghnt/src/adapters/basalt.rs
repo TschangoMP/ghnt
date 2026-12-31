@@ -149,6 +149,12 @@ fn populate_basalt(
     entry.version = eng
         .and_then(|e| e.get("version"))
         .and_then(|v| v.as_str())
+        .or_else(|| eng.and_then(|e| e.get("engine")).and_then(|v| v.as_str()))
+        .or_else(|| {
+            d.get("build")
+                .and_then(|b| b.get("version"))
+                .and_then(|v| v.as_str())
+        })
         .unwrap_or("")
         .to_string();
     entry.commit = eng
@@ -324,4 +330,73 @@ fn populate_basalt(
         }
     }
     new_totals.insert(entry.model.clone(), (now, written, prompt));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn run_populate(d: serde_json::Value) -> ActiveModel {
+        let mut entry = ActiveModel::new("test-model", "basalt", "basalt");
+        let now = Instant::now();
+        let prev = HashMap::new();
+        let mut new_totals = HashMap::new();
+        populate_basalt(&mut entry, &d, now, &prev, &mut new_totals);
+        entry
+    }
+
+    #[test]
+    fn version_fallback_uses_engine_engine_for_v012_shape() {
+        // Basalt v0.12 exposes the version under `engine.engine` instead of `engine.version`.
+        let d = json!({
+            "engine": {
+                "engine": "0.12.0",
+                "model": "test-model"
+            }
+        });
+        let entry = run_populate(d);
+        assert_eq!(entry.version, "0.12.0");
+    }
+
+    #[test]
+    fn version_fallback_preserves_legacy_engine_version_precedence() {
+        // Legacy `engine.version` must take precedence over `engine.engine`.
+        let d = json!({
+            "engine": {
+                "version": "1.5.0",
+                "engine": "0.12.0",
+                "model": "test-model"
+            }
+        });
+        let entry = run_populate(d);
+        assert_eq!(entry.version, "1.5.0");
+    }
+
+    #[test]
+    fn version_fallback_uses_top_level_build_version() {
+        // When neither `engine.version` nor `engine.engine` exists, fall back to top-level `build.version`.
+        let d = json!({
+            "build": {
+                "version": "2.3.1"
+            },
+            "engine": {
+                "model": "test-model"
+            }
+        });
+        let entry = run_populate(d);
+        assert_eq!(entry.version, "2.3.1");
+    }
+
+    #[test]
+    fn version_fallback_defaults_to_empty_string() {
+        // When no version field exists anywhere, default to empty string.
+        let d = json!({
+            "engine": {
+                "model": "test-model"
+            }
+        });
+        let entry = run_populate(d);
+        assert_eq!(entry.version, "");
+    }
 }

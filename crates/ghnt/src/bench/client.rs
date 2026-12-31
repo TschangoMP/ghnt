@@ -130,6 +130,7 @@ pub struct SseRequestParams<'a> {
     pub base_url: &'a str,
     pub model: &'a str,
     pub prompt: &'a str,
+    pub messages: Option<&'a [crate::bench::prompts::ChatMessage]>,
     pub max_tokens: usize,
     pub temperature: f64,
     pub seed: u64,
@@ -162,36 +163,8 @@ pub struct SseMeasurement {
     pub finish: String,
     pub native_pp_tps: Option<f64>,
     pub native_tg_tps: Option<f64>,
-}
-
-/// Optional `/tokenize` probe (llama.cpp and compatible engines). Returns token count if supported.
-pub async fn probe_tokenize(
-    client: &Client,
-    base_url: &str,
-    content: &str,
-    api_key: Option<&str>,
-) -> Option<usize> {
-    let url = format!("{}/tokenize", base_url.trim_end_matches('/'));
-    let mut req = client
-        .post(url)
-        .header("X-GHNT-Client", "ghnt-bench")
-        .timeout(Duration::from_secs(5))
-        .json(&json!({ "content": content }));
-    if let Some(k) = api_key {
-        req = req.bearer_auth(k);
-    }
-    let resp = req.send().await.ok()?;
-    if !resp.status().is_success() {
-        return None;
-    }
-    let body = resp.json::<Value>().await.ok()?;
-    if let Some(arr) = body.get("tokens").and_then(|v| v.as_array()) {
-        return Some(arr.len());
-    }
-    if let Some(n) = body.get("count").and_then(|v| v.as_u64()) {
-        return Some(n as usize);
-    }
-    None
+    pub reasoning_chunks: usize,
+    pub answer_chunks: usize,
 }
 
 /// Query `GET /v1/models` on a target to auto-discover model IDs when no adapter metadata exists.
@@ -225,6 +198,28 @@ pub async fn probe_v1_models(
                 .collect()
         })
         .unwrap_or_default()
+}
+
+fn request_messages(params: &SseRequestParams<'_>) -> Vec<Value> {
+    params
+        .messages
+        .map(|messages| {
+            messages
+                .iter()
+                .map(|message| {
+                    json!({
+                        "role": message.role,
+                        "content": message.content.as_str(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_else(|| {
+            vec![json!({
+                "role": "user",
+                "content": params.prompt,
+            })]
+        })
 }
 
 /// Execute one streaming OpenAI `/v1/chat/completions` request with exact client-side monotonic
@@ -270,9 +265,7 @@ where
     );
     let mut payload = json!({
         "model": params.model,
-        "messages": [
-            { "role": "user", "content": params.prompt }
-        ],
+        "messages": request_messages(params),
         "stream": true,
         "max_tokens": params.max_tokens,
         "temperature": params.temperature,
@@ -327,6 +320,8 @@ where
     let mut prev_tok_t: Option<Instant> = None;
     let mut itl_ms: Vec<f64> = Vec::new();
     let mut saw_reasoning = false;
+    let mut reasoning_chunks = 0usize;
+    let mut answer_chunks = 0usize;
     let mut in_think_tag = false;
     let mut chunk_count = 0usize;
     let mut finish = "stop".to_string();
@@ -526,6 +521,12 @@ where
                     }
 
                     if tok_emitted {
+                        if is_reason {
+                            reasoning_chunks += 1;
+                        }
+                        if is_ans {
+                            answer_chunks += 1;
+                        }
                         chunk_count += 1;
                         if t_first_tok.is_none() {
                             t_first_tok = Some(now);
@@ -618,6 +619,8 @@ where
         finish,
         native_pp_tps,
         native_tg_tps,
+        reasoning_chunks,
+        answer_chunks,
     })
 }
 
@@ -690,6 +693,40 @@ fn percentile(vals: &mut [f64], p: f64) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn request_messages_use_structured_chat_messages_when_provided() {
+        let structured = vec![
+            crate::bench::prompts::ChatMessage {
+                role: "system",
+                content: "shared prefix".to_string(),
+            },
+            crate::bench::prompts::ChatMessage {
+                role: "user",
+                content: "Follow-up instruction".to_string(),
+            },
+        ];
+        let params = SseRequestParams {
+            base_url: "http://127.0.0.1:8080",
+            model: "test-model",
+            prompt: "fallback prompt",
+            messages: Some(&structured),
+            max_tokens: 16,
+            temperature: 0.2,
+            seed: 42,
+            reasoning_mode: "default",
+            api_key: None,
+            first_token_timeout: Duration::from_secs(1),
+            chunk_timeout: Duration::from_secs(1),
+        };
+
+        let messages = request_messages(&params);
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0]["role"], "system");
+        assert_eq!(messages[0]["content"], "shared prefix");
+        assert_eq!(messages[1]["role"], "user");
+        assert_eq!(messages[1]["content"], "Follow-up instruction");
+    }
 
     #[tokio::test]
     async fn ssrf_validator_rejects_non_loopback_and_bad_schemes() {

@@ -4,12 +4,13 @@
 use crate::adapters::hardware::HardwareProber;
 use crate::adapters::RuntimeCoordinator;
 use crate::bench::client::{
-    build_pinned_client, execute_sse_request, probe_tokenize, probe_v1_models,
-    validate_and_resolve_target, BenchClientError, SseMeasurement, SseRequestParams,
+    build_pinned_client, execute_sse_request, probe_v1_models, validate_and_resolve_target,
+    BenchClientError, SseMeasurement, SseRequestParams,
 };
 use crate::bench::prompts::{
-    assemble_agent_turn, assemble_prompt, assemble_side_request, cold_nonce_tag,
-    generate_agent_prefix_body, generate_synthetic_body, wrapper_char_len, PromptCalibrator,
+    assemble_agent_turn, assemble_agent_turn_messages, assemble_prompt_messages,
+    assemble_side_request, cold_nonce_tag, generate_agent_prefix_body, generate_synthetic_body,
+    wrapper_char_len, PromptCalibrator,
 };
 use crate::bench::{
     current_hardware_identity, find_suite, BenchGpuInfo, BenchPoint, BenchPointSpec,
@@ -83,6 +84,61 @@ struct ResolvedRunPlan {
     tags: Vec<String>,
     api_key: Option<String>,
     concurrent_traffic: bool,
+    engine_explicit: bool,
+    engine_version_explicit: bool,
+    quant_explicit: bool,
+    kv_quant_explicit: bool,
+    context_len_explicit: bool,
+}
+
+impl ResolvedRunPlan {
+    fn metadata_refresh_needed(&self) -> bool {
+        (!self.engine_explicit && (self.engine.trim().is_empty() || self.engine == "openai-compat"))
+            || (!self.engine_version_explicit && self.engine_version.trim().is_empty())
+            || (!self.quant_explicit && self.quant.trim().is_empty())
+            || (!self.kv_quant_explicit && self.kv_quant.trim().is_empty())
+            || (!self.context_len_explicit && self.context_len.is_none())
+            || self.kv_capacity.is_none()
+    }
+
+    fn matches_runtime(&self, active: &ActiveModel) -> bool {
+        active.model == self.model
+    }
+
+    fn backfill_metadata(&mut self, active: &ActiveModel) {
+        if !self.engine_explicit
+            && (self.engine.trim().is_empty() || self.engine == "openai-compat")
+        {
+            self.engine = active.engine.clone();
+            if !self.engine_version_explicit && active.engine != "ollama" {
+                self.engine_version = active.version.trim().to_string();
+            }
+        }
+        if !self.engine_version_explicit
+            && self.engine_version.trim().is_empty()
+            && active.engine != "ollama"
+        {
+            self.engine_version = active.version.trim().to_string();
+        }
+        if !self.quant_explicit && self.quant.trim().is_empty() {
+            self.quant = active.quant.trim().to_string();
+        }
+        if !self.kv_quant_explicit && self.kv_quant.trim().is_empty() {
+            self.kv_quant = active.kv.trim().to_string();
+        }
+        if self.kv_capacity.is_none() {
+            self.kv_capacity = active
+                .live
+                .as_ref()
+                .and_then(|live| live.kv_capacity)
+                .filter(|&value| value > 0);
+        }
+        if !self.context_len_explicit && self.context_len.is_none() {
+            self.context_len = self
+                .kv_capacity
+                .or_else(|| active.context.filter(|&value| value > 0));
+        }
+    }
 }
 
 pub struct BenchCoordinator {
@@ -440,6 +496,27 @@ impl BenchCoordinator {
             .as_ref()
             .map(|c| c.resolved_runtimes())
             .unwrap_or_default();
+        let engine_explicit = req
+            .engine
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(|value| !value.is_empty());
+        let engine_version_explicit = req
+            .engine_version
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(|value| !value.is_empty());
+        let quant_explicit = req
+            .quant
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(|value| !value.is_empty());
+        let kv_quant_explicit = req
+            .kv_quant
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(|value| !value.is_empty());
+        let context_len_explicit = req.context_len.is_some_and(|value| value > 0);
 
         let mut allowed_urls: Vec<String> = self.policy.allowed_targets.clone();
         for (_, _, u) in &runtimes {
@@ -642,13 +719,18 @@ impl BenchCoordinator {
             tags: req.tags.unwrap_or_default(),
             api_key: req.api_key,
             concurrent_traffic,
+            engine_explicit,
+            engine_version_explicit,
+            quant_explicit,
+            kv_quant_explicit,
+            context_len_explicit,
         })
     }
 
     async fn execute_live_task(
         &self,
         _permit: OwnedSemaphorePermit,
-        plan: ResolvedRunPlan,
+        mut plan: ResolvedRunPlan,
         latest_rt: Option<LiveRuntime>,
         mut cancel_rx: watch::Receiver<bool>,
     ) -> Result<BenchRunDetail, String> {
@@ -673,6 +755,12 @@ impl BenchCoordinator {
         let (hw_fp, hw_label, gpus, cpu_model, ram_total_bytes, os_arch) =
             self.current_hardware_full(latest_rt.as_ref());
 
+        let status_run_id = plan.run_id.clone();
+        let status_suite_id = plan.suite.id.to_string();
+        let status_model = plan.model.clone();
+        let status_engine = Arc::new(Mutex::new(plan.engine.clone()));
+        let status_step_total = plan.suite.points.len();
+
         // Helper to emit throttled status updates without borrowing `cancel_rx` or `sampler`
         let emit_status = |phase: &str,
                            step_idx: usize,
@@ -685,13 +773,13 @@ impl BenchCoordinator {
             let (pv, gt) = latest_peak_from_samples(&sampler_samples);
             let st = BenchStatus {
                 running: true,
-                run_id: Some(plan.run_id.clone()),
-                suite_id: Some(plan.suite.id.to_string()),
-                model: Some(plan.model.clone()),
-                engine: Some(plan.engine.clone()),
+                run_id: Some(status_run_id.clone()),
+                suite_id: Some(status_suite_id.clone()),
+                model: Some(status_model.clone()),
+                engine: Some(status_engine.lock().unwrap().clone()),
                 phase: phase.to_string(),
                 step_index: step_idx,
-                step_total: plan.suite.points.len(),
+                step_total: status_step_total,
                 point_label: label.to_string(),
                 rep,
                 reps_total,
@@ -724,7 +812,7 @@ impl BenchCoordinator {
             Some("Warming up model...".to_string()),
         );
         let warm_tag = cold_nonce_tag(&format!("warmup-{}", &plan.run_id[..8]));
-        let warm_prompt = assemble_prompt(
+        let warm_prompt = assemble_prompt_messages(
             &warm_tag,
             &generate_synthetic_body(plan.suite.warmup_prompt_tokens * 4, 1),
             plan.suite.warmup_gen_tokens,
@@ -736,7 +824,8 @@ impl BenchCoordinator {
             &SseRequestParams {
                 base_url: &plan.target_url,
                 model: &plan.model,
-                prompt: &warm_prompt,
+                prompt: warm_prompt.final_user(),
+                messages: Some(&warm_prompt.messages),
                 max_tokens: plan.suite.warmup_gen_tokens,
                 temperature: 0.2,
                 seed: 42,
@@ -768,7 +857,22 @@ impl BenchCoordinator {
             };
         }
 
-        // 2. Prompt length calibration: try /tokenize first, else 2-point linear calibration
+        if plan.metadata_refresh_needed() {
+            if let Some(runtime_coord) = &self.runtime_coord {
+                let fresh_rt = runtime_coord.probe().await;
+                let active = fresh_rt
+                    .active_models
+                    .iter()
+                    .find(|active| plan.matches_runtime(active))
+                    .cloned();
+                if let Some(active) = active {
+                    plan.backfill_metadata(&active);
+                    *status_engine.lock().unwrap() = plan.engine.clone();
+                }
+            }
+        }
+
+        // 2. Prompt length calibration via structured two-point requests
         emit_status(
             "calibrating",
             0,
@@ -779,9 +883,11 @@ impl BenchCoordinator {
             "phase",
             Some("Calibrating prompt tokenizer...".to_string()),
         );
+        phase_flag.store(PHASE_PREFILL, Ordering::Release);
         let mut calibrator = self
             .calibrate_prompt_length(&client, &plan, &mut cancel_rx)
             .await;
+        phase_flag.store(PHASE_IDLE, Ordering::Release);
 
         // 3. Measure suite points
         let mut points: Vec<BenchPoint> = Vec::new();
@@ -893,12 +999,14 @@ impl BenchCoordinator {
                     );
                     let side_nonce = Uuid::new_v4().to_string();
                     let side_prompt = assemble_side_request(&side_nonce[..12]);
+                    phase_flag.store(PHASE_PREFILL, Ordering::Release);
                     let side_res = execute_sse_request(
                         &client,
                         &SseRequestParams {
                             base_url: &plan.target_url,
                             model: &plan.model,
                             prompt: &side_prompt,
+                            messages: None,
                             max_tokens: 32,
                             temperature: 0.2,
                             seed: 42,
@@ -911,6 +1019,7 @@ impl BenchCoordinator {
                         |_| {},
                     )
                     .await;
+                    phase_flag.store(PHASE_IDLE, Ordering::Release);
                     if let Err(BenchClientError::Cancelled) = side_res {
                         cancelled = true;
                         break;
@@ -918,7 +1027,7 @@ impl BenchCoordinator {
                 }
 
                 let prompt = if let Some((ref tag, ref body)) = agent_shared {
-                    assemble_agent_turn(tag, body, spec.gen_tokens, spec.cold_vs_warm)
+                    assemble_agent_turn_messages(tag, body, spec.gen_tokens, spec.cold_vs_warm)
                 } else {
                     let is_warm = spec.cold_vs_warm == "warm";
                     let (prefix_tag, body) = if is_warm {
@@ -933,13 +1042,15 @@ impl BenchCoordinator {
                                 body_chars,
                                 (eff_target_depth as u64).wrapping_mul(31) + 99,
                             );
-                            let seed_prompt = assemble_prompt(&seed_tag, &body, 8, false);
+                            let seed_prompt = assemble_prompt_messages(&seed_tag, &body, 8, false);
+                            phase_flag.store(PHASE_PREFILL, Ordering::Release);
                             let _ = execute_sse_request(
                                 &client,
                                 &SseRequestParams {
                                     base_url: &plan.target_url,
                                     model: &plan.model,
-                                    prompt: &seed_prompt,
+                                    prompt: seed_prompt.final_user(),
+                                    messages: Some(&seed_prompt.messages),
                                     max_tokens: 8,
                                     temperature: 0.2,
                                     seed: 42,
@@ -952,6 +1063,7 @@ impl BenchCoordinator {
                                 |_| {},
                             )
                             .await;
+                            phase_flag.store(PHASE_IDLE, Ordering::Release);
                             (seed_tag, body)
                         }
                     } else {
@@ -970,7 +1082,7 @@ impl BenchCoordinator {
                         last_cold_prefix_by_depth
                             .insert(eff_target_depth, (prefix_tag.clone(), body.clone()));
                     }
-                    assemble_prompt(&prefix_tag, &body, spec.gen_tokens, is_warm)
+                    assemble_prompt_messages(&prefix_tag, &body, spec.gen_tokens, is_warm)
                 };
 
                 emit_status(
@@ -992,7 +1104,8 @@ impl BenchCoordinator {
                     &SseRequestParams {
                         base_url: &plan.target_url,
                         model: &plan.model,
-                        prompt: &prompt,
+                        prompt: prompt.final_user(),
+                        messages: Some(&prompt.messages),
                         max_tokens: spec.gen_tokens,
                         temperature: 0.2,
                         seed: 42,
@@ -1026,7 +1139,7 @@ impl BenchCoordinator {
                 match meas {
                     Ok(m) => {
                         if let Some(pt) = m.prompt_tokens.filter(|&x| x > 0) {
-                            calibrator.refine(prompt.len(), pt as usize);
+                            calibrator.refine(prompt.total_chars, pt as usize);
                         }
                         rep_measures.push((m, pt_hw));
                     }
@@ -1151,32 +1264,19 @@ impl BenchCoordinator {
         plan: &ResolvedRunPlan,
         cancel_rx: &mut watch::Receiver<bool>,
     ) -> PromptCalibrator {
-        let sample_body = generate_synthetic_body(1800, 77);
-        if let Some(toks) = probe_tokenize(
-            client,
-            &plan.target_url,
-            &sample_body,
-            plan.api_key.as_deref(),
-        )
-        .await
-        {
-            if let Some(cal) = PromptCalibrator::from_tokenize_ratio(sample_body.len(), toks) {
-                return cal;
-            }
-        }
-
-        // 2-point linear calibration via two tiny `max_tokens = 1` requests
+        // 2-point linear calibration via two tiny structured `max_tokens = 1` requests.
         let t1 = cold_nonce_tag(&format!("c1-{}", &plan.run_id[..6]));
         let t2 = cold_nonce_tag(&format!("c2-{}", &plan.run_id[..6]));
-        let p1 = assemble_prompt(&t1, &generate_synthetic_body(520, 17), 16, false);
-        let p2 = assemble_prompt(&t2, &generate_synthetic_body(2200, 19), 16, false);
+        let p1 = assemble_prompt_messages(&t1, &generate_synthetic_body(520, 17), 16, false);
+        let p2 = assemble_prompt_messages(&t2, &generate_synthetic_body(2200, 19), 16, false);
 
         let r1 = execute_sse_request(
             client,
             &SseRequestParams {
                 base_url: &plan.target_url,
                 model: &plan.model,
-                prompt: &p1,
+                prompt: p1.final_user(),
+                messages: Some(&p1.messages),
                 max_tokens: 1,
                 temperature: 0.2,
                 seed: 42,
@@ -1194,7 +1294,8 @@ impl BenchCoordinator {
             &SseRequestParams {
                 base_url: &plan.target_url,
                 model: &plan.model,
-                prompt: &p2,
+                prompt: p2.final_user(),
+                messages: Some(&p2.messages),
                 max_tokens: 1,
                 temperature: 0.2,
                 seed: 42,
@@ -1212,9 +1313,9 @@ impl BenchCoordinator {
             if let (Some(tok1), Some(tok2)) = (m1.prompt_tokens, m2.prompt_tokens) {
                 if tok1 > 0 && tok2 > tok1 {
                     if let Some(cal) = PromptCalibrator::fit_two_point(
-                        p1.len(),
+                        p1.total_chars,
                         tok1 as usize,
-                        p2.len(),
+                        p2.total_chars,
                         tok2 as usize,
                     ) {
                         return cal;
@@ -1635,17 +1736,32 @@ struct HwSamplerHandle {
 
 impl HwSamplerHandle {
     fn spawn(prober: Arc<HardwareProber>, phase: Arc<AtomicU8>) -> Self {
+        Self::spawn_with_probe(phase, Duration::from_millis(250), move |include_gpu| {
+            if include_gpu {
+                prober.probe()
+            } else {
+                prober.probe_host()
+            }
+        })
+    }
+
+    fn spawn_with_probe<F>(phase: Arc<AtomicU8>, poll_interval: Duration, probe: F) -> Self
+    where
+        F: Fn(bool) -> crate::models::HardwareSnapshot + Send + Sync + 'static,
+    {
+        let probe = Arc::new(probe);
         let samples: Arc<Mutex<Vec<HwSample>>> = Arc::new(Mutex::new(Vec::with_capacity(256)));
         let (stop_tx, mut stop_rx) = watch::channel(false);
         let samples_bg = samples.clone();
         let task = tokio::spawn(async move {
-            let mut ticker = tokio::time::interval(Duration::from_millis(250));
+            let mut ticker = tokio::time::interval(poll_interval);
             loop {
                 tokio::select! {
                     _ = ticker.tick() => {
-                        let p = prober.clone();
                         let ph = phase.load(Ordering::Acquire);
-                        if let Ok(snap) = tokio::task::spawn_blocking(move || p.probe()).await {
+                        let include_gpu = ph != PHASE_PREFILL;
+                        let probe_bg = probe.clone();
+                        if let Ok(snap) = tokio::task::spawn_blocking(move || probe_bg(include_gpu)).await {
                             let vram_sum: Option<i64> = if !snap.gpus.is_empty() {
                                 let vals: Vec<i64> = snap.gpus.iter().filter_map(|g| g.vram_used).collect();
                                 if vals.is_empty() { None } else { Some(vals.into_iter().sum()) }
@@ -1757,6 +1873,43 @@ fn latest_peak_from_samples(samples: &Arc<Mutex<Vec<HwSample>>>) -> (Option<i64>
     (pv, gt)
 }
 
+fn fresh_prefill_totals(
+    spec: &BenchPointSpec,
+    reps: &[(SseMeasurement, PointHwSummary)],
+) -> (Option<f64>, Option<f64>) {
+    let mut fresh_input_tokens = 0.0;
+    let mut prefill_seconds = 0.0;
+    let mut samples = 0usize;
+    for (measurement, _) in reps {
+        let (Some(prompt_tokens), Some(ttft_ms)) = (measurement.prompt_tokens, measurement.ttft_ms)
+        else {
+            continue;
+        };
+        if prompt_tokens <= 0 || ttft_ms <= 0 {
+            continue;
+        }
+        // Cold nonces make zero cache reuse a safe fallback when an engine omits usage details.
+        let cached_tokens = measurement
+            .cached_tokens
+            .or_else(|| (spec.cold_vs_warm == "cold").then_some(0));
+        let Some(cached_tokens) = cached_tokens else {
+            continue;
+        };
+        let fresh_tokens = (prompt_tokens - cached_tokens).max(0);
+        if fresh_tokens == 0 {
+            continue;
+        }
+        fresh_input_tokens += fresh_tokens as f64;
+        prefill_seconds += ttft_ms as f64 / 1000.0;
+        samples += 1;
+    }
+    if samples == 0 {
+        (None, None)
+    } else {
+        (Some(fresh_input_tokens), Some(prefill_seconds))
+    }
+}
+
 fn aggregate_point(
     seq: i64,
     spec: &BenchPointSpec,
@@ -1799,11 +1952,23 @@ fn aggregate_point(
     let tpot_ms = mean_opt(reps.iter().filter_map(|(m, _)| m.tpot_ms)).map(round1);
     let native_pp = mean_opt(reps.iter().filter_map(|(m, _)| m.native_pp_tps)).map(round1);
     let native_tg = mean_opt(reps.iter().filter_map(|(m, _)| m.native_tg_tps)).map(round1);
+    let (fresh_input_tokens, prefill_seconds) = fresh_prefill_totals(spec, reps);
+    let reasoning_chunks = reps
+        .iter()
+        .map(|(measurement, _)| measurement.reasoning_chunks)
+        .sum::<usize>();
+    let answer_chunks = reps
+        .iter()
+        .map(|(measurement, _)| measurement.answer_chunks)
+        .sum::<usize>();
 
     let finish = reps
         .last()
         .map(|(m, _)| m.finish.clone())
         .unwrap_or_else(|| "stop".to_string());
+    let finish_length = reps
+        .iter()
+        .any(|(measurement, _)| measurement.finish == "length");
 
     BenchPoint {
         seq,
@@ -1827,11 +1992,16 @@ fn aggregate_point(
         finish,
         extras: json!({
             "ttfa_truncated": ttfa_truncated,
+            "finish_length": finish_length,
             "itl_p50_ms": itl_p50,
             "itl_p95_ms": itl_p95,
             "tpot_ms": tpot_ms,
             "native_pp_tps": native_pp,
             "native_tg_tps": native_tg,
+            "fresh_input_tokens": fresh_input_tokens,
+            "prefill_seconds": prefill_seconds,
+            "reasoning_chunks": reasoning_chunks,
+            "answer_chunks": answer_chunks,
         }),
     }
 }
@@ -1869,6 +2039,30 @@ pub fn sanitize_target_url_for_display(raw: &str) -> String {
     }
 }
 
+fn token_weighted_cold_prefill(cold_pts: &[&BenchPoint]) -> Option<f64> {
+    if cold_pts.is_empty() {
+        return None;
+    }
+    let mut fresh_input_tokens = 0.0;
+    let mut prefill_seconds = 0.0;
+    for point in cold_pts {
+        let fresh = point
+            .extras
+            .get("fresh_input_tokens")
+            .and_then(|value| value.as_f64())?;
+        let seconds = point
+            .extras
+            .get("prefill_seconds")
+            .and_then(|value| value.as_f64())?;
+        if fresh <= 0.0 || seconds <= 0.0 {
+            return None;
+        }
+        fresh_input_tokens += fresh;
+        prefill_seconds += seconds;
+    }
+    (prefill_seconds > 0.0).then(|| round1(fresh_input_tokens / prefill_seconds))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_run_detail(
     plan: &ResolvedRunPlan,
@@ -1894,7 +2088,13 @@ fn build_run_detail(
 
     let pp_vals: Vec<f64> = cold_pts.iter().filter_map(|p| p.pp_tps).collect();
     let tg_vals: Vec<f64> = cold_pts.iter().filter_map(|p| p.tg_tps).collect();
-    let pp_tps = mean_opt(pp_vals.iter().copied()).map(round1);
+    let weighted_pp_tps = token_weighted_cold_prefill(&cold_pts);
+    let pp_tps = weighted_pp_tps.or_else(|| mean_opt(pp_vals.iter().copied()).map(round1));
+    let pp_tps_method = if weighted_pp_tps.is_some() {
+        "token_weighted_cold"
+    } else {
+        "mean_cold_points"
+    };
     let tg_tps = mean_opt(tg_vals.iter().copied()).map(round1);
     let pp_stddev = mean_opt(cold_pts.iter().filter_map(|p| p.pp_stddev)).map(round1);
     let tg_stddev = mean_opt(cold_pts.iter().filter_map(|p| p.tg_stddev)).map(round1);
@@ -1931,6 +2131,48 @@ fn build_run_detail(
             .and_then(|v| v.as_bool())
             .unwrap_or(false)
     });
+    let reasoning_budget_warning = plan.reasoning_mode == "default"
+        && points.iter().any(|point| {
+            let truncated = point
+                .extras
+                .get("ttfa_truncated")
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false);
+            let reasoning_observed = point
+                .extras
+                .get("reasoning_chunks")
+                .and_then(|value| value.as_u64())
+                .unwrap_or(0)
+                > 0;
+            let length_limited = point
+                .extras
+                .get("finish_length")
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false)
+                || point.finish == "length";
+            truncated || (reasoning_observed && length_limited)
+        });
+    if reasoning_budget_warning && seen_w.insert("reasoning_budget") {
+        warnings.push("reasoning_budget");
+    }
+    let reasoning_chunks = points
+        .iter()
+        .filter_map(|point| {
+            point
+                .extras
+                .get("reasoning_chunks")
+                .and_then(|value| value.as_u64())
+        })
+        .sum::<u64>();
+    let answer_chunks = points
+        .iter()
+        .filter_map(|point| {
+            point
+                .extras
+                .get("answer_chunks")
+                .and_then(|value| value.as_u64())
+        })
+        .sum::<u64>();
     let itl_p50_ms = mean_opt(
         cold_pts
             .iter()
@@ -1952,7 +2194,10 @@ fn build_run_detail(
 
     let mut extras = json!({
         "reasoning_mode": plan.reasoning_mode,
+        "pp_tps_method": pp_tps_method,
         "ttfa_truncated": ttfa_truncated,
+        "reasoning_chunks": reasoning_chunks,
+        "answer_chunks": answer_chunks,
         "itl_p50_ms": itl_p50_ms,
         "itl_p95_ms": itl_p95_ms,
         "tpot_ms": tpot_ms,
@@ -2099,6 +2344,7 @@ mod tests {
         mode: String,
         nonces: Arc<Mutex<Vec<String>>>,
         prompts_seen: Arc<Mutex<Vec<String>>>,
+        messages_seen: Arc<Mutex<Vec<Vec<serde_json::Value>>>>,
         call_count: Arc<AtomicUsize>,
     }
 
@@ -2111,8 +2357,13 @@ mod tests {
             headers.get("x-ghnt-client").and_then(|v| v.to_str().ok()),
             Some("ghnt-bench")
         );
-        let prompt = body["messages"][0]["content"].as_str().unwrap_or("");
-        st.prompts_seen.lock().unwrap().push(prompt.to_string());
+        let messages = body["messages"].as_array().cloned().unwrap_or_default();
+        st.messages_seen.lock().unwrap().push(messages.clone());
+        let prompt = messages
+            .iter()
+            .map(|message| message["content"].as_str().unwrap_or(""))
+            .collect::<String>();
+        st.prompts_seen.lock().unwrap().push(prompt.clone());
         if let Some(rest) = prompt.strip_prefix("[bench-nonce:") {
             if let Some(end) = rest.find(']') {
                 st.nonces.lock().unwrap().push(rest[..end].to_string());
@@ -2209,6 +2460,7 @@ mod tests {
             mode: mode.to_string(),
             nonces: Arc::new(Mutex::new(Vec::new())),
             prompts_seen: Arc::new(Mutex::new(Vec::new())),
+            messages_seen: Arc::new(Mutex::new(Vec::new())),
             call_count: Arc::new(AtomicUsize::new(0)),
         };
         let app = Router::new()
@@ -2268,6 +2520,27 @@ mod tests {
         let unique: HashSet<_> = nonces.iter().cloned().collect();
         assert_eq!(nonces.len(), unique.len(), "cold nonces must be unique");
 
+        let messages = mock.messages_seen.lock().unwrap().clone();
+        let structured: Vec<_> = messages
+            .iter()
+            .filter(|messages| {
+                messages.len() == 2
+                    && messages[0]["role"] == "system"
+                    && messages[1]["role"] == "user"
+            })
+            .collect();
+        assert!(
+            structured.len() >= 2,
+            "live benchmark requests must use system + user messages"
+        );
+        assert!(structured.iter().all(|messages| messages[0]["content"]
+            .as_str()
+            .is_some_and(|content| content.starts_with("[bench-nonce:"))));
+        assert_eq!(
+            detail.run.extras["pp_tps_method"],
+            json!("token_weighted_cold")
+        );
+
         // Persisted in store
         let loaded = store.get_bench_run(&detail.run.id).unwrap().unwrap();
         assert_eq!(loaded.points.len(), 2);
@@ -2306,6 +2579,17 @@ mod tests {
         assert_eq!(detail.run.extras["ttfa_truncated"], json!(true));
         assert!(detail.points[0].ttfa_ms.is_none());
         assert_eq!(detail.points[0].extras["ttfa_truncated"], json!(true));
+        assert!(
+            detail.points[0].extras["reasoning_chunks"]
+                .as_u64()
+                .unwrap()
+                > 0
+        );
+        assert_eq!(detail.points[0].extras["answer_chunks"], json!(0));
+        assert!(detail.run.extras["validity_warnings"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("reasoning_budget")));
     }
 
     #[tokio::test]
@@ -2435,6 +2719,28 @@ mod tests {
         assert!(detail.points[2].cache_hit_pct.unwrap_or(0.0) > 80.0);
         assert_eq!(detail.run.extras["agent_cache"]["kv_evicted"], json!(false));
 
+        let messages = mock.messages_seen.lock().unwrap().clone();
+        let agent_messages: Vec<_> = messages
+            .iter()
+            .filter(|messages| {
+                messages.len() == 2
+                    && messages[0]["role"] == "system"
+                    && messages[0]["content"]
+                        .as_str()
+                        .is_some_and(|content| content.starts_with("[bench-agent:"))
+            })
+            .collect();
+        assert_eq!(agent_messages.len(), 3);
+        assert!(agent_messages
+            .windows(2)
+            .all(|pair| pair[0][0]["content"] == pair[1][0]["content"]));
+        assert!(agent_messages
+            .iter()
+            .enumerate()
+            .all(|(turn, messages)| messages[1]["content"]
+                .as_str()
+                .is_some_and(|content| content.contains(&format!("Turn {}", turn + 1)))));
+
         let prompts = mock.prompts_seen.lock().unwrap().clone();
         let idx_t1 = prompts
             .iter()
@@ -2463,6 +2769,225 @@ mod tests {
             &prompts[idx_t1][..prefix_len],
             &prompts[idx_t3][..prefix_len]
         );
+    }
+
+    #[tokio::test]
+    async fn hardware_sampler_skips_gpu_probes_during_prefill() {
+        let phase = Arc::new(AtomicU8::new(PHASE_PREFILL));
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let calls_bg = calls.clone();
+        let sampler = HwSamplerHandle::spawn_with_probe(
+            phase.clone(),
+            Duration::from_millis(10),
+            move |include_gpu| {
+                calls_bg.lock().unwrap().push(include_gpu);
+                crate::models::HardwareSnapshot::default()
+            },
+        );
+
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        phase.store(PHASE_DECODE, Ordering::Release);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        sampler.stop().await;
+
+        let calls = calls.lock().unwrap().clone();
+        assert!(calls.contains(&false), "prefill must use host-only probes");
+        assert!(calls.contains(&true), "decode must retain GPU probes");
+    }
+
+    fn prefill_measurement(
+        prompt_tokens: i64,
+        cached_tokens: Option<i64>,
+        ttft_ms: i64,
+        pp_tps: f64,
+    ) -> SseMeasurement {
+        SseMeasurement {
+            prompt_tokens: Some(prompt_tokens),
+            completion_tokens: Some(1),
+            cached_tokens,
+            ttft_ms: Some(ttft_ms),
+            ttfa_ms: None,
+            ttfa_truncated: false,
+            tg_tps: Some(1.0),
+            pp_tps: Some(pp_tps),
+            itl_p50_ms: None,
+            itl_p95_ms: None,
+            tpot_ms: None,
+            duration_ms: ttft_ms,
+            finish: "stop".to_string(),
+            native_pp_tps: None,
+            native_tg_tps: None,
+            reasoning_chunks: 0,
+            answer_chunks: 1,
+        }
+    }
+
+    #[test]
+    fn prefill_headline_uses_token_weighted_cold_totals() {
+        let spec = |depth| BenchPointSpec {
+            label: "cold",
+            target_depth: depth,
+            gen_tokens: 128,
+            cold_vs_warm: "cold",
+            reps: 1,
+        };
+        let first = aggregate_point(
+            0,
+            &spec(512),
+            &[(
+                prefill_measurement(1_000, Some(0), 1_000, 1_000.0),
+                PointHwSummary::default(),
+            )],
+        );
+        let second = aggregate_point(
+            1,
+            &spec(8192),
+            &[(
+                prefill_measurement(10_000, Some(1_000), 3_000, 3_000.0),
+                PointHwSummary::default(),
+            )],
+        );
+
+        assert_eq!(first.extras["fresh_input_tokens"], json!(1_000.0));
+        assert_eq!(first.extras["prefill_seconds"], json!(1.0));
+        assert_eq!(second.extras["fresh_input_tokens"], json!(9_000.0));
+        assert_eq!(second.extras["prefill_seconds"], json!(3.0));
+        assert_eq!(
+            token_weighted_cold_prefill(&[&first, &second]),
+            Some(2_500.0)
+        );
+
+        let warm_spec = BenchPointSpec {
+            cold_vs_warm: "warm",
+            ..spec(8192)
+        };
+        let warm = aggregate_point(
+            2,
+            &warm_spec,
+            &[(
+                prefill_measurement(10_000, None, 100, 100_000.0),
+                PointHwSummary::default(),
+            )],
+        );
+        assert!(warm.extras["fresh_input_tokens"].is_null());
+
+        let mut length_limited_rep = prefill_measurement(1_000, Some(0), 1_000, 1_000.0);
+        length_limited_rep.finish = "length".to_string();
+        length_limited_rep.reasoning_chunks = 1;
+        let mixed = aggregate_point(
+            3,
+            &spec(512),
+            &[
+                (length_limited_rep, PointHwSummary::default()),
+                (
+                    prefill_measurement(1_000, Some(0), 1_000, 1_000.0),
+                    PointHwSummary::default(),
+                ),
+            ],
+        );
+        assert!(mixed.extras["finish_length"].as_bool().unwrap());
+    }
+
+    fn metadata_test_plan() -> ResolvedRunPlan {
+        ResolvedRunPlan {
+            run_id: "metadata-test".to_string(),
+            suite: crate::bench::find_suite("quick").unwrap(),
+            target_url: "http://127.0.0.1:8080".to_string(),
+            pinned: crate::bench::client::ValidatedTarget {
+                base_url: "http://127.0.0.1:8080".to_string(),
+                host: "127.0.0.1".to_string(),
+                pinned_addrs: Vec::new(),
+            },
+            model: "test-model".to_string(),
+            engine: "openai-compat".to_string(),
+            engine_version: String::new(),
+            quant: String::new(),
+            kv_quant: String::new(),
+            flash_attn: None,
+            context_len: None,
+            kv_capacity: None,
+            speculative_mode: String::new(),
+            reasoning_mode: "default".to_string(),
+            reps_override: None,
+            max_depth_override: None,
+            notes: String::new(),
+            tags: Vec::new(),
+            api_key: None,
+            concurrent_traffic: false,
+            engine_explicit: false,
+            engine_version_explicit: false,
+            quant_explicit: false,
+            kv_quant_explicit: false,
+            context_len_explicit: false,
+        }
+    }
+
+    fn metadata_test_active() -> ActiveModel {
+        let mut active = ActiveModel::new("test-model", "strata", "basalt");
+        active.version = "0.12.0".to_string();
+        active.quant = "MXFP4".to_string();
+        active.kv = "fp8".to_string();
+        active.context = Some(262_144);
+        active.live = Some(crate::models::LivePhase {
+            kv_capacity: Some(131_072),
+            ..Default::default()
+        });
+        active
+    }
+
+    #[test]
+    fn metadata_backfill_uses_live_model_fields() {
+        let mut plan = metadata_test_plan();
+        let active = metadata_test_active();
+        assert!(plan.metadata_refresh_needed());
+
+        plan.backfill_metadata(&active);
+
+        assert_eq!(plan.engine, "basalt");
+        assert_eq!(plan.engine_version, "0.12.0");
+        assert_eq!(plan.quant, "MXFP4");
+        assert_eq!(plan.kv_quant, "fp8");
+        assert_eq!(plan.context_len, Some(131_072));
+        assert_eq!(plan.kv_capacity, Some(131_072));
+        assert!(!plan.metadata_refresh_needed());
+    }
+
+    #[test]
+    fn metadata_backfill_preserves_explicit_request_flags() {
+        let mut plan = metadata_test_plan();
+        plan.engine = "custom-engine".to_string();
+        plan.engine_explicit = true;
+        plan.engine_version = "custom-version".to_string();
+        plan.engine_version_explicit = true;
+        plan.quant = "Q4_K_M".to_string();
+        plan.quant_explicit = true;
+        plan.kv_quant = "q8_0".to_string();
+        plan.kv_quant_explicit = true;
+        plan.context_len = Some(4096);
+        plan.context_len_explicit = true;
+        plan.kv_capacity = Some(8192);
+
+        plan.backfill_metadata(&metadata_test_active());
+
+        assert_eq!(plan.engine, "custom-engine");
+        assert_eq!(plan.engine_version, "custom-version");
+        assert_eq!(plan.quant, "Q4_K_M");
+        assert_eq!(plan.kv_quant, "q8_0");
+        assert_eq!(plan.context_len, Some(4096));
+        assert_eq!(plan.kv_capacity, Some(8192));
+    }
+
+    #[test]
+    fn metadata_backfill_does_not_use_ollama_parameter_size_as_version() {
+        let mut plan = metadata_test_plan();
+        let mut active = metadata_test_active();
+        active.engine = "ollama".to_string();
+        active.version = "32B".to_string();
+
+        plan.backfill_metadata(&active);
+
+        assert_eq!(plan.engine, "ollama");
+        assert!(plan.engine_version.is_empty());
     }
 
     #[test]

@@ -57,6 +57,16 @@ export function isSyntheticTraffic(rec) {
   return SYNTHETIC_CLIENTS.has(c) || c.startsWith('sim:') || c.startsWith('ghnt-bench');
 }
 
+const NOISE_CLIENTS = new Set(['none', 'unknown', 'python', 'openai-python']);
+const NOISE_MODELS = new Set(['none', 'unknown', '-']);
+
+export function isNoiseRecord(rec) {
+  if (!rec) return false;
+  const c = String(rec.client || '').trim().toLowerCase();
+  const m = String(rec.model || '').trim().toLowerCase();
+  return NOISE_CLIENTS.has(c) || NOISE_MODELS.has(m);
+}
+
 export function fmtFinishLabel(finish) {
   const raw = String(finish || '').trim();
   if (!raw || raw.toLowerCase() === 'unlogged') return 'Not reported';
@@ -194,6 +204,8 @@ export function filterBase(rows, f) {
     if (f.status === 'err' && r.status === 200) return false;
     if (f.status === 'issues' && r.issue === 'ok') return false;
     if (f.status === 'truncated' && r.issue !== 'truncated') return false;
+    // Noise hiding yields to an explicit harness/model selection.
+    if (f.hideNoise && !f.client && !f.model && isNoiseRecord(r)) return false;
     return true;
   });
 }

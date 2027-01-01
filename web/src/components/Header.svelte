@@ -71,6 +71,7 @@
     }
     if (store.model) out.push({ key: 'model', label: store.model, clear: () => store.setModel('') });
     if (store.client) out.push({ key: 'client', label: store.client, clear: () => store.setClient('') });
+    if (store.hideNoise) out.push({ key: 'noise', label: 'Noise hidden', clear: () => store.toggleHideNoise() });
     if (store.engine) out.push({ key: 'engine', label: store.engine, clear: () => store.setEngine('') });
     if (store.status !== 'all') {
       const statusLabels = { ok: 'Successful', err: 'HTTP errors', issues: 'All issues', truncated: 'Hit token limit' };
@@ -84,6 +85,7 @@
     (store.cls !== 'all' ? 1 : 0) +
       (store.model ? 1 : 0) +
       (store.client ? 1 : 0) +
+      (store.hideNoise ? 1 : 0) +
       (store.engine ? 1 : 0) +
       (store.status !== 'all' ? 1 : 0) +
       (store.sessionFilter ? 1 : 0)
@@ -254,6 +256,17 @@
           <option value={c}>{c}</option>
         {/each}
       </select>
+
+      <button
+        type="button"
+        class="follow-pill"
+        aria-pressed={store.hideNoise}
+        title="Hide none/unknown/python harnesses and none/unknown models from all views. An explicit harness or model selection shows its records again."
+        onclick={() => store.toggleHideNoise()}
+      >
+        <span class="dot" style:background={store.hideNoise ? 'var(--accent)' : 'var(--muted)'}></span>
+        <span>Hide noise</span>
+      </button>
 
       {#if store.engineOptions.length > 1}
         <select aria-label="Engine" value={store.engine} onchange={(e) => store.setEngine(e.currentTarget.value)}>

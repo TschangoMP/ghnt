@@ -11,9 +11,11 @@ import {
   buildTrends,
   decodeRecord,
   evaluateAlerts,
+  filterBase,
   fmtFinishLabel,
   groupSessions,
   isEmbeddingModel,
+  isNoiseRecord,
   isSyntheticTraffic,
   listCandidatePairs,
   RANGE_SECONDS,
@@ -284,4 +286,35 @@ test('embedding 200 zero-output is ok while 500 remains http_error, and syntheti
 
   const cmpAll = buildModelComparison(rows, [], COST, { includeNoise: true });
   assert.equal(cmpAll.candidates.length, 4);
+});
+
+test('hideNoise hides none/unknown/python noise unless a harness or model is explicitly selected', () => {
+  const rows = [
+    { client: 'vibe', model: 'mistral-5-nano-mxfp4', status: 200, issue: 'ok', interactive: true },
+    { client: 'none', model: 'mistral-5-nano-mxfp4', status: 200, issue: 'ok', interactive: false },
+    { client: 'unknown', model: 'qwen3-coder-32b-q4', status: 200, issue: 'ok', interactive: false },
+    { client: 'python', model: 'qwen3-coder-32b-q4', status: 200, issue: 'ok', interactive: false },
+    { client: 'Python', model: 'qwen3-coder-32b-q4', status: 200, issue: 'ok', interactive: false },
+    { client: 'openai-python', model: 'qwen3-coder-32b-q4', status: 200, issue: 'ok', interactive: false },
+    { client: 'curl', model: '-', status: 200, issue: 'ok', interactive: false },
+    { client: 'vibe', model: 'unknown', status: 200, issue: 'ok', interactive: true },
+    { client: 'vibe', model: 'none', status: 200, issue: 'ok', interactive: true },
+  ];
+
+  assert.equal(isNoiseRecord(rows[0]), false);
+  for (const i of [1, 2, 3, 4, 5, 6, 7, 8]) assert.equal(isNoiseRecord(rows[i]), true, `row ${i}`);
+  assert.equal(isNoiseRecord(null), false);
+
+  const base = { cls: 'all', model: '', client: '', engine: '', status: 'all', session: '' };
+  assert.equal(filterBase(rows, { ...base, hideNoise: false }).length, rows.length);
+  assert.deepEqual(
+    filterBase(rows, { ...base, hideNoise: true }).map((r) => r.client),
+    ['vibe']
+  );
+
+  // Explicit selections override noise hiding for the selected dimension.
+  assert.equal(filterBase(rows, { ...base, client: 'python', hideNoise: true }).length, 1);
+  assert.equal(filterBase(rows, { ...base, client: 'none', hideNoise: true }).length, 1);
+  assert.equal(filterBase(rows, { ...base, model: '-', hideNoise: true }).length, 1);
+  assert.equal(filterBase(rows, { ...base, model: 'unknown', hideNoise: true }).length, 1);
 });

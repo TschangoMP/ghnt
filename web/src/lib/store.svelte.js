@@ -31,6 +31,7 @@ import { applyTheme, readStoredTheme, watchThemeStorage } from './theme.js';
 import { parseHashState, serializeHashState } from './urlState.js';
 
 const FOLLOW_KEY = 'ghnt-follow-live-model';
+const HIDE_NOISE_KEY = 'ghnt-hide-noise';
 const ALERTS_KEY = 'ghnt-alert-thresholds';
 
 const DEFAULT_THRESHOLDS = {
@@ -141,6 +142,9 @@ export function createGhntStore(initialPayload) {
     hashInit.model ? false : readBoolStorage(FOLLOW_KEY, false)
   );
 
+  // Persisted noise hiding (none/unknown/python harnesses, none/unknown models)
+  let hideNoise = $state(readBoolStorage(HIDE_NOISE_KEY, false));
+
   // Live stream state
   let livePaused = $state(false);
   let sseState = $state(init.live ? 'live' : 'static');
@@ -152,6 +156,17 @@ export function createGhntStore(initialPayload) {
   let theme = $state(typeof document !== 'undefined' ? applyTheme(readStoredTheme(), false) : 'dark');
   let selectedRecord = $state(null);
   let shortcutsOpen = $state(false);
+  let pricingOpen = $state(false);
+  let pricingFocusModel = $state('');
+  let pricingState = $state({
+    loading: false,
+    syncing: false,
+    saving: false,
+    error: '',
+    statusMsg: '',
+    data: null,
+  });
+  let statusTimer = null;
   let thresholds = $state(readThresholds());
   let compareIds = $state([]);
   let srAnnouncement = $state('');
@@ -266,14 +281,27 @@ export function createGhntStore(initialPayload) {
     return Array.from(s).filter(Boolean).sort();
   });
 
+  const unmappedModels = $derived.by(() => {
+    const mappings = payloadMeta.cost?.mappings || {};
+    return modelOptions.filter((m) => !mappings[m]);
+  });
+
   // Derived window + filtered slices
   const bounds = $derived(rangeBounds(range, refTs, customSince, customUntil));
   const baseRows = $derived(
-    filterBase(allRecords, { cls, model, client, engine, status, session: sessionFilter })
+    filterBase(allRecords, { cls, model, client, engine, status, session: sessionFilter, hideNoise })
   );
   const currentRows = $derived(
     baseRows.filter((r) => r.ts >= bounds.start && r.ts <= bounds.end)
   );
+  const unmappedInWindow = $derived.by(() => {
+    const mappings = payloadMeta.cost?.mappings || {};
+    const seen = new Set();
+    for (const r of currentRows) {
+      if (r.model && !mappings[r.model]) seen.add(r.model);
+    }
+    return Array.from(seen).sort();
+  });
   const previousRows = $derived(
     bounds.secs != null
       ? baseRows.filter((r) => r.ts >= bounds.prevStart && r.ts < bounds.prevEnd)
@@ -433,6 +461,12 @@ export function createGhntStore(initialPayload) {
     syncHash();
   }
 
+  function toggleHideNoise() {
+    hideNoise = !hideNoise;
+    try { localStorage.setItem(HIDE_NOISE_KEY, String(hideNoise)); } catch {}
+    announce(hideNoise ? 'Hiding none/unknown/python noise' : 'Showing all traffic');
+  }
+
   function setEngine(next) {
     engine = next;
     syncHash();
@@ -528,6 +562,170 @@ export function createGhntStore(initialPayload) {
 
   function dismissHealthBanner() {
     if (healthDegraded) dismissedHealthSig = healthDegraded.sig;
+  }
+
+  function setPricingStatus(msg) {
+    pricingState.statusMsg = msg;
+    clearTimeout(statusTimer);
+    if (msg) {
+      statusTimer = setTimeout(() => {
+        if (pricingState.statusMsg === msg) pricingState.statusMsg = '';
+      }, 5000);
+    }
+  }
+
+  function applyPricingPayload(data) {
+    if (!data) return;
+    pricingState.data = data;
+    if (data.cost) {
+      payloadMeta = {
+        ...payloadMeta,
+        version: data.version ?? payloadMeta.version,
+        cost: data.cost,
+      };
+    }
+  }
+
+  async function loadPricing() {
+    if (!payloadMeta.live) return null;
+    pricingState.loading = true;
+    pricingState.error = '';
+    try {
+      const resp = await fetch('/api/prices', { cache: 'no-store' });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        pricingState.error = data.error || `Failed loading prices (HTTP ${resp.status})`;
+        return null;
+      }
+      applyPricingPayload(data);
+      return data;
+    } catch {
+      pricingState.error = 'Could not reach server to load prices';
+      return null;
+    } finally {
+      pricingState.loading = false;
+    }
+  }
+
+  async function syncPrices(source = '') {
+    if (!payloadMeta.live || pricingState.syncing) return { ok: false };
+    pricingState.syncing = true;
+    pricingState.error = '';
+    const chosen = source || pricingState.data?.synced?.source || 'models.dev';
+    try {
+      const resp = await fetch('/api/prices/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source: chosen }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        const err = data.error || `Price update failed (HTTP ${resp.status})`;
+        pricingState.error = err;
+        announce(err);
+        return { ok: false, error: err };
+      }
+      applyPricingPayload(data);
+      const count = data.synced?.entries;
+      const msg = count
+        ? `Updated ${count.toLocaleString()} prices from ${data.synced.source}`
+        : `Updated prices from ${chosen}`;
+      setPricingStatus(msg);
+      announce(msg);
+      return { ok: true, data };
+    } catch {
+      const err = 'Could not update reference prices';
+      pricingState.error = err;
+      announce(err);
+      return { ok: false, error: err };
+    } finally {
+      pricingState.syncing = false;
+    }
+  }
+
+  async function searchPriceCatalog(q = '', limit = 30) {
+    if (!payloadMeta.live) return { source: 'bundled', total: 0, items: [] };
+    try {
+      const params = new URLSearchParams();
+      if (q) params.set('q', q);
+      params.set('limit', String(limit));
+      const resp = await fetch(`/api/prices/catalog?${params.toString()}`, { cache: 'no-store' });
+      if (!resp.ok) return { source: 'bundled', total: 0, items: [] };
+      return await resp.json();
+    } catch {
+      return { source: 'bundled', total: 0, items: [] };
+    }
+  }
+
+  async function savePriceMapping(mapping) {
+    if (!payloadMeta.live) return { ok: false, error: 'Live server required' };
+    pricingState.saving = true;
+    pricingState.error = '';
+    try {
+      const resp = await fetch('/api/prices/mappings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(mapping),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        const err = data.error || `Failed saving mapping (HTTP ${resp.status})`;
+        pricingState.error = err;
+        return { ok: false, error: err };
+      }
+      applyPricingPayload(data);
+      const msg = `Saved price mapping for ${mapping.model}`;
+      setPricingStatus(msg);
+      announce(msg);
+      return { ok: true, data };
+    } catch {
+      const err = 'Could not save price mapping';
+      pricingState.error = err;
+      return { ok: false, error: err };
+    } finally {
+      pricingState.saving = false;
+    }
+  }
+
+  async function deletePriceMapping(modelName) {
+    if (!payloadMeta.live) return { ok: false, error: 'Live server required' };
+    pricingState.saving = true;
+    pricingState.error = '';
+    try {
+      const resp = await fetch(`/api/prices/mappings?model=${encodeURIComponent(modelName)}`, {
+        method: 'DELETE',
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        const err = data.error || `Failed resetting mapping (HTTP ${resp.status})`;
+        pricingState.error = err;
+        return { ok: false, error: err };
+      }
+      if (data.pricing) applyPricingPayload(data.pricing);
+      const msg = `Reset price mapping for ${modelName}`;
+      setPricingStatus(msg);
+      announce(msg);
+      return { ok: true, data };
+    } catch {
+      const err = 'Could not reset price mapping';
+      pricingState.error = err;
+      return { ok: false, error: err };
+    } finally {
+      pricingState.saving = false;
+    }
+  }
+
+  function openPricing(focusModel = '') {
+    selectedRecord = null;
+    shortcutsOpen = false;
+    pricingFocusModel = focusModel || '';
+    pricingOpen = true;
+    loadPricing();
+  }
+
+  function closePricing() {
+    pricingOpen = false;
+    pricingFocusModel = '';
   }
 
   function exportCsv() {
@@ -740,6 +938,7 @@ export function createGhntStore(initialPayload) {
     get status() { return status; },
     get sessionFilter() { return sessionFilter; },
     get followLiveModel() { return followLiveModel; },
+    get hideNoise() { return hideNoise; },
 
     get livePaused() { return livePaused; },
     get sseState() { return sseState; },
@@ -751,13 +950,24 @@ export function createGhntStore(initialPayload) {
     get selectedRecord() { return selectedRecord; },
     set selectedRecord(v) {
       selectedRecord = v;
-      if (v) shortcutsOpen = false;
+      if (v) {
+        shortcutsOpen = false;
+        pricingOpen = false;
+      }
     },
     get shortcutsOpen() { return shortcutsOpen; },
     set shortcutsOpen(v) {
       shortcutsOpen = v;
-      if (v) selectedRecord = null;
+      if (v) {
+        selectedRecord = null;
+        pricingOpen = false;
+      }
     },
+    get pricingOpen() { return pricingOpen; },
+    get pricingFocusModel() { return pricingFocusModel; },
+    get pricingState() { return pricingState; },
+    get unmappedModels() { return unmappedModels; },
+    get unmappedInWindow() { return unmappedInWindow; },
     get thresholds() { return thresholds; },
     get compareIds() { return compareIds; },
     set compareIds(v) { compareIds = v; },
@@ -809,6 +1019,7 @@ export function createGhntStore(initialPayload) {
     setModel,
     toggleFollowLiveModel,
     setClient,
+    toggleHideNoise,
     setEngine,
     setCls,
     setStatus,
@@ -823,6 +1034,13 @@ export function createGhntStore(initialPayload) {
     updateThresholds,
     dismissAlert,
     dismissHealthBanner,
+    openPricing,
+    closePricing,
+    loadPricing,
+    syncPrices,
+    searchPriceCatalog,
+    savePriceMapping,
+    deletePriceMapping,
     exportCsv,
     startBackgroundServices,
   };

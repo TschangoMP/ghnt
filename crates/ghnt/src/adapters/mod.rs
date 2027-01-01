@@ -2,9 +2,12 @@
 
 pub mod basalt;
 pub mod hardware;
+pub mod koboldcpp;
+pub mod ktransformers;
 pub mod llamacpp;
 pub mod lmstudio;
 pub mod ollama;
+pub mod tabbyapi;
 pub mod vllm;
 
 use crate::config::{GhntConfig, RuntimeConfig};
@@ -13,6 +16,8 @@ use basalt::BasaltAdapter;
 use chrono::Utc;
 use futures_util::future::join_all;
 use hardware::HardwareProber;
+use koboldcpp::KoboldCppAdapter;
+use ktransformers::KTransformersAdapter;
 use llamacpp::LlamaCppAdapter;
 use lmstudio::{LmStudioAdapter, MlxLmAdapter};
 use ollama::OllamaAdapter;
@@ -20,6 +25,7 @@ use reqwest::Client;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
+use tabbyapi::TabbyApiAdapter;
 use vllm::VllmAdapter;
 
 pub enum Adapter {
@@ -29,6 +35,9 @@ pub enum Adapter {
     Vllm(VllmAdapter),
     LmStudio(LmStudioAdapter),
     MlxLm(MlxLmAdapter),
+    KoboldCpp(KoboldCppAdapter),
+    TabbyApi(TabbyApiAdapter),
+    KTransformers(KTransformersAdapter),
 }
 
 impl Adapter {
@@ -51,6 +60,16 @@ impl Adapter {
                 rc.probe_slots,
                 rc.resolve_api_key(),
             ))),
+            "ik_llama" | "ik-llama" | "ik_llama.cpp" => Ok(Self::LlamaCpp(
+                LlamaCppAdapter::new(
+                    rc.url.clone(),
+                    rc.name.clone(),
+                    rc.timeout_s,
+                    rc.probe_slots,
+                    rc.resolve_api_key(),
+                )
+                .with_engine("ik_llama.cpp"),
+            )),
             "vllm" | "sglang" => Ok(Self::Vllm(VllmAdapter::new(
                 rc.url.clone(),
                 rc.name.clone(),
@@ -66,6 +85,26 @@ impl Adapter {
                 rc.name.clone(),
                 rc.timeout_s,
             ))),
+            "koboldcpp" | "kobold" => Ok(Self::KoboldCpp(KoboldCppAdapter::new(
+                rc.url.clone(),
+                rc.name.clone(),
+                rc.timeout_s,
+                rc.resolve_api_key(),
+            ))),
+            "tabbyapi" | "tabby" | "exllama" | "exllamav2" | "exllamav3" => {
+                Ok(Self::TabbyApi(TabbyApiAdapter::new(
+                    rc.url.clone(),
+                    rc.name.clone(),
+                    rc.timeout_s,
+                    rc.resolve_api_key(),
+                )))
+            }
+            "ktransformers" | "ktransformer" => Ok(Self::KTransformers(KTransformersAdapter::new(
+                rc.url.clone(),
+                rc.name.clone(),
+                rc.timeout_s,
+                rc.resolve_api_key(),
+            ))),
             other => Err(format!("unsupported runtime adapter kind: {other:?}")),
         }
     }
@@ -78,6 +117,9 @@ impl Adapter {
             Self::Vllm(a) => &a.name,
             Self::LmStudio(a) => &a.name,
             Self::MlxLm(a) => &a.name,
+            Self::KoboldCpp(a) => &a.name,
+            Self::TabbyApi(a) => &a.name,
+            Self::KTransformers(a) => &a.name,
         }
     }
 
@@ -85,10 +127,19 @@ impl Adapter {
         match self {
             Self::Basalt(_) => "basalt",
             Self::Ollama(_) => "ollama",
-            Self::LlamaCpp(_) => "llamacpp",
+            Self::LlamaCpp(a) => {
+                if a.engine == "ik_llama.cpp" {
+                    "ik_llama"
+                } else {
+                    "llamacpp"
+                }
+            }
             Self::Vllm(_) => "vllm",
             Self::LmStudio(_) => "lmstudio",
             Self::MlxLm(_) => "mlx_lm",
+            Self::KoboldCpp(_) => "koboldcpp",
+            Self::TabbyApi(_) => "tabbyapi",
+            Self::KTransformers(_) => "ktransformers",
         }
     }
 
@@ -100,6 +151,9 @@ impl Adapter {
             Self::Vllm(a) => &a.url,
             Self::LmStudio(a) => &a.url,
             Self::MlxLm(a) => &a.url,
+            Self::KoboldCpp(a) => &a.url,
+            Self::TabbyApi(a) => &a.url,
+            Self::KTransformers(a) => &a.url,
         }
     }
 
@@ -111,6 +165,9 @@ impl Adapter {
             Self::Vllm(a) => a.probe(client).await,
             Self::LmStudio(a) => a.probe(client).await,
             Self::MlxLm(a) => a.probe(client).await,
+            Self::KoboldCpp(a) => a.probe(client).await,
+            Self::TabbyApi(a) => a.probe(client).await,
+            Self::KTransformers(a) => a.probe(client).await,
         }
     }
 }
@@ -252,6 +309,21 @@ pub async fn discover_local_runtimes(client: &Client) -> Vec<RuntimeConfig> {
             "http://127.0.0.1:1234",
             "/api/v0/models",
         ),
+        (
+            "koboldcpp",
+            "koboldcpp",
+            "http://127.0.0.1:5001",
+            "/api/v1/config",
+        ),
+        (
+            "tabbyapi",
+            "tabbyapi",
+            "http://127.0.0.1:5000",
+            "/api/v1/model",
+        ),
+        // NOTE: ktransformers is intentionally not auto-discovered: it serves the same
+        // OpenAI-compatible /v1/models as vLLM on the default port 8000 and cannot be
+        // distinguished from it. Configure it explicitly in config.toml instead.
     ];
     let timeout = Duration::from_millis(250);
     let checks = candidates

@@ -1,6 +1,6 @@
 <script>
   import { fmtDepthShort } from '../../lib/benchCard.js';
-  import { engineDisplayName, fmtGb, fmtMs, fmtPct, fmtTps } from '../../lib/benchExport.js';
+  import { engineDisplayName, fmtGb, fmtMs, fmtPct, fmtTps, toComparisonMarkdown } from '../../lib/benchExport.js';
   import { fmtDurMs } from '../../lib/format.js';
   import EntityIcon from '../EntityIcon.svelte';
   import UPlotChart from '../UPlotChart.svelte';
@@ -19,6 +19,7 @@
   );
 
   let chartMetric = $state('tg_tps');
+  let copied = $state(false);
 
   const chartModel = $derived.by(() => {
     if (runs.length < 2) return null;
@@ -59,6 +60,31 @@
     if (chartMetric === 'ttft_ms') return fmtMs(v);
     return `${fmtTps(v)} t/s`;
   }
+
+  async function copyComparisonMarkdown() {
+    const md = toComparisonMarkdown(runs);
+    if (!md) return;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(md);
+      } else {
+        // Fallback for non-secure contexts (e.g. http:// LAN hosts) where the
+        // async Clipboard API is unavailable.
+        const ta = document.createElement('textarea');
+        ta.value = md;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      copied = true;
+      setTimeout(() => { copied = false; }, 2000);
+    } catch {
+      // Clipboard write may still fail; fail silently rather than breaking the panel.
+    }
+  }
 </script>
 
 {#if runs.length >= 2}
@@ -81,6 +107,9 @@
             </button>
           </div>
         {/if}
+        <button type="button" class="btn btn-sm" onclick={copyComparisonMarkdown}>
+          {copied ? 'Copied!' : 'Copy comparison Markdown'}
+        </button>
         <button type="button" class="btn btn-sm" onclick={() => bench.clearCompare()}>
           Clear selection
         </button>

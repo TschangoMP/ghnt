@@ -21,6 +21,9 @@
   let contextLen = $state('');
   let reps = $state('');
   let maxDepth = $state('');
+  let flashAttn = $state(''); // '' | 'true' | 'false'
+  let speculativeMode = $state('');
+  let engineVersion = $state('');
 
   // Capture session tab state
   let sessionChoice = $state('');
@@ -94,6 +97,9 @@
     contextLen = pf?.context_len ? String(pf.context_len) : '';
     reps = '';
     maxDepth = '';
+    flashAttn = pf?.flash_attn != null ? String(pf.flash_attn) : '';
+    speculativeMode = pf?.speculative_mode || '';
+    engineVersion = pf?.engine_version || '';
 
     const firstTimed = sessionOptions.find((o) => o.timedTurns > 0) || sessionOptions[0];
     sessionChoice = pf?.sessionId || firstTimed?.session?.id || '';
@@ -201,6 +207,9 @@
       context_len: contextLen ? Number(contextLen) || undefined : undefined,
       reps_override: reps ? Number(reps) || undefined : undefined,
       max_depth_override: effMaxDepth,
+      flash_attn: flashAttn === '' ? undefined : flashAttn === 'true',
+      speculative_mode: speculativeMode.trim() || undefined,
+      engine_version: engineVersion.trim() || undefined,
     };
     await bench.startRun(payload);
   }
@@ -264,6 +273,7 @@
             <option value="quick">Quick (~20 s, 512 / 2K smoke test)</option>
             <option value="context-sweep">Context sweep (~3–6 min, 512 to 32K+)</option>
             <option value="agent-cache">Agent cache (~2 min, 12K cold / warm / parked)</option>
+            <option value="concurrency">Concurrency (~3 min, c=1/2/4/8 multi-stream)</option>
           </select>
         </div>
 
@@ -384,13 +394,31 @@
               <label for="bench-depth">Max depth (tokens)</label>
               <input id="bench-depth" type="number" class="bench-input" min="512" max="262144" step="512" placeholder="Suite default" bind:value={maxDepth} />
             </div>
+            <div class="field">
+              <label for="bench-flash-attn">Flash attention</label>
+              <select id="bench-flash-attn" class="bench-full" value={flashAttn} onchange={(e) => { flashAttn = e.currentTarget.value; }}>
+                <option value="">Auto</option>
+                <option value="true">Enabled</option>
+                <option value="false">Disabled</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="bench-speculative">Speculative mode</label>
+              <input id="bench-speculative" type="text" class="bench-input" placeholder="Auto (e.g. MTP, EAGLE)" bind:value={speculativeMode} />
+            </div>
+            <div class="field">
+              <label for="bench-engine-version">Engine version</label>
+              <input id="bench-engine-version" type="text" class="bench-input mono" placeholder="Auto-detected" bind:value={engineVersion} />
+            </div>
           </div>
         </details>
 
         <div class="muted" style="font-size:12px;">
           {suiteId === 'agent-cache'
             ? 'Synthetic 12K agent prefix (cold, warm, and parked after side request). Prompts are never stored.'
-            : 'Direct API run (temperature 0.2, seed 42). Prompts are never stored.'}
+            : suiteId === 'concurrency'
+              ? 'Multi-stream concurrency sweep (c=1/2/4/8). Reports aggregate tok/s, per-stream tok/s, and TTFT under load.'
+              : 'Direct API run (temperature 0.2, seed 42). Prompts are never stored.'}
         </div>
       {:else}
         {#if captureError}

@@ -157,6 +157,30 @@ export function buildCardModel(detail) {
   if (extras.reasoning_mode === 'no_think') stack.push('No-think');
   else if (extras.reasoning_mode === 'thinking') stack.push('Thinking');
 
+  // Issue #2: metadata chips from extras.metadata (backend, asymmetric KV, parallelism, footprint)
+  const meta = extras.metadata && typeof extras.metadata === 'object' ? extras.metadata : {};
+  if (meta.backend) stack.push(sanitizeInlineText(meta.backend));
+  if (meta.kv_quant_v && r.kv_quant) {
+    const kvPair = `${String(r.kv_quant).trim()}/${String(meta.kv_quant_v).trim()}`;
+    // Replace the plain KV chip with the asymmetric pair
+    const kvIdx = stack.findIndex((s) => s.endsWith(' KV'));
+    if (kvIdx >= 0) stack[kvIdx] = `${kvPair} KV`;
+    else stack.push(`${kvPair} KV`);
+  }
+  if (meta.tensor_parallel != null && meta.pipeline_parallel != null) {
+    stack.push(`TP${meta.tensor_parallel}/PP${meta.pipeline_parallel}`);
+  } else if (meta.tensor_parallel != null) {
+    stack.push(`TP${meta.tensor_parallel}`);
+  } else if (meta.pipeline_parallel != null) {
+    stack.push(`PP${meta.pipeline_parallel}`);
+  }
+  if (meta.split_mode) stack.push(sanitizeInlineText(`split ${meta.split_mode}`));
+  if (meta.params_total != null) {
+    const n = Number(meta.params_total);
+    const pStr = n >= 1e9 ? `${(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(0)}M` : String(n);
+    stack.push(pStr);
+  }
+
   const warnings = Array.isArray(extras.validity_warnings)
     ? extras.validity_warnings.map(shortWarningLabel).filter(Boolean)
     : [];
@@ -741,7 +765,7 @@ export function renderBenchCard(canvas, detail, { theme = 'dark' } = {}) {
 
   // ---- Band 3: Split Panel (Per-Depth Context Table + Log2 Scaling Visual) ----
   const splitY = 262;
-  const splitH = 294;
+  const splitH = 306;
   const splitGap = 14;
   const leftW = 638;
   const rightW = innerW - leftW - splitGap;
@@ -894,9 +918,23 @@ function drawPointsTable(ctx, m, x, y, w, h, p, sans) {
     ctx.font = `600 ${fontSz}px ${sans}`;
     ctx.fillText(pt.pp_tps != null ? fmtTps(pt.pp_tps) : '—', colX.pp, midY);
 
+    // Concurrency: show aggregate tg/s when c > 1 (from point extras)
+    const conc = pt.extras?.concurrency;
+    const aggTg = pt.extras?.aggregate_tg_tps;
+    const isConc = conc != null && conc > 1;
     ctx.fillStyle = p.gen;
     ctx.font = `700 ${fontSz}px ${sans}`;
-    ctx.fillText(pt.tg_tps != null ? fmtTps(pt.tg_tps) : '—', colX.tg, midY);
+    if (isConc && aggTg != null) {
+      ctx.fillText(fmtTps(aggTg), colX.tg, midY);
+      // Draw c=N as a small right-aligned badge to the left of the tg column,
+      // clear of both the tg value and the TTFT column.
+      ctx.fillStyle = p.muted;
+      ctx.font = `500 10.5px ${sans}`;
+      ctx.textAlign = 'right';
+      ctx.fillText(`c=${conc}`, colX.tg - 44, midY);
+    } else {
+      ctx.fillText(pt.tg_tps != null ? fmtTps(pt.tg_tps) : '—', colX.tg, midY);
+    }
 
     ctx.fillStyle = p.fg;
     ctx.font = `500 ${fontSz}px ${sans}`;
@@ -1241,6 +1279,12 @@ function drawTelemetryPanel(ctx, detail, m, x, y, w, h, p, sans) {
   ctx.font = `600 14.5px ${sans}`;
   ctx.fillText('Hardware & run telemetry', x + 16, y + 14);
 
+  const meta = detail.extras?.metadata && typeof detail.extras.metadata === 'object'
+    ? detail.extras.metadata
+    : {};
+  const fmtParams = (n) =>
+    n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : String(n);
+
   const items = [
     ['Engine', `${m.engineStr} (${m.harnessStr})`],
     ['GPU', sanitizeInlineText(detail.hardware_label) || '—'],
@@ -1264,21 +1308,39 @@ function drawTelemetryPanel(ctx, detail, m, x, y, w, h, p, sans) {
         .filter(Boolean)
         .join('   ') || '—',
     ],
+    // Issue #2: metadata rows (zero-middot invariant: use commas/semicolons only)
+    meta.backend ? ['Backend', `${sanitizeInlineText(meta.backend)}${meta.driver_version ? `, driver ${sanitizeInlineText(meta.driver_version)}` : ''}`] : null,
+    meta.params_total != null
+      ? [
+          'Model footprint',
+          meta.params_active != null
+            ? `${fmtParams(meta.params_total)} (${fmtParams(meta.params_active)} active)${meta.model_size_bytes ? `, ${fmtGb(meta.model_size_bytes)}` : ''}`
+            : `${fmtParams(meta.params_total)}${meta.model_size_bytes ? `, ${fmtGb(meta.model_size_bytes)}` : ''}`,
+        ]
+      : meta.model_size_bytes != null
+        ? ['Model size', fmtGb(meta.model_size_bytes)]
+        : null,
+    meta.power_limit_w != null
+      ? ['Power cap', `${meta.power_limit_w} W${meta.sm_clock_mhz ? `, ${meta.sm_clock_mhz} MHz SM` : ''}`]
+      : null,
+    meta.n_batch != null || meta.n_ubatch != null
+      ? ['Batching', [meta.n_batch != null ? `n_batch ${meta.n_batch}` : '', meta.n_ubatch != null ? `n_ubatch ${meta.n_ubatch}` : ''].filter(Boolean).join('; ')]
+      : null,
     ['Timing', m.timingLabel],
-  ];
+  ].filter(Boolean);
 
-  let ry = y + 50;
+  let ry = y + 42;
   for (const [k, v] of items) {
-    if (ry + 34 > y + h - 10) break;
+    if (ry + 22 > y + h - 4) break;
     ctx.fillStyle = p.muted;
-    ctx.font = `500 12.5px ${sans}`;
+    ctx.font = `500 11px ${sans}`;
     ctx.textAlign = 'left';
     ctx.fillText(k, x + 16, ry);
     ctx.fillStyle = p.fg2;
-    ctx.font = `600 13.5px ${sans}`;
+    ctx.font = `600 12px ${sans}`;
     ctx.textAlign = 'right';
     ctx.fillText(fitText(ctx, v, w - 130), x + w - 16, ry - 1);
-    ry += 38;
+    ry += 26;
   }
 }
 

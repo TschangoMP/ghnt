@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildCardModel, fmtDepthShort } from '../src/lib/benchCard.js';
-import { toPortableJson, toRedditMarkdown } from '../src/lib/benchExport.js';
+import { toPortableJson, toRedditMarkdown, toComparisonMarkdown } from '../src/lib/benchExport.js';
 import { parseHashState, serializeHashState } from '../src/lib/urlState.js';
 
 // Golden fixture shared verbatim with `crates/ghnt/src/bench/export.rs::tests::golden_fixture_detail`
@@ -363,4 +363,108 @@ test('buildCardModel includes 6 high-signal tiles, full hardware parts, table ro
   assert.equal(ms.tiles[3].value, '80%');
   assert.equal(ms.extraCol, 'tgDelta');
   assert.equal(ms.chartPoints[1].log2Depth, 15);
+});
+
+test('toComparisonMarkdown builds a comparison table for multiple runs', () => {
+  // Parity fixture shared verbatim with
+  // `crates/ghnt/src/bench/export.rs::tests::comparison_markdown_matches_js_parity_fixture`.
+  const runA = {
+    ...GOLDEN_DETAIL,
+    id: 'a',
+    model: 'model-a',
+    quant: 'Q4_K_M',
+    engine: 'llamacpp',
+    engine_version: '',
+    tg_tps: 45.2,
+    pp_tps: 1200.0,
+    ttft_ms: 450,
+    ttfa_ms: null,
+    peak_vram_bytes: 24 * 1024 * 1024 * 1024,
+    tok_per_watt: 0.21,
+    cache_hit_pct: null,
+    peak_temp_c: null,
+    hardware_fingerprint: 'fp-a',
+    hardware_label: 'GPU A',
+  };
+  const runB = {
+    ...GOLDEN_DETAIL,
+    id: 'b',
+    model: 'model-b',
+    quant: 'Q8_0',
+    engine: 'ollama',
+    engine_version: '',
+    tg_tps: 32.1,
+    pp_tps: 850.0,
+    ttft_ms: 620,
+    ttfa_ms: null,
+    peak_vram_bytes: 18 * 1024 * 1024 * 1024,
+    tok_per_watt: 0.15,
+    cache_hit_pct: null,
+    peak_temp_c: null,
+    hardware_fingerprint: 'fp-b',
+    hardware_label: 'GPU B',
+  };
+  const md = toComparisonMarkdown([runA, runB]);
+  const expected = `## Benchmark Comparison
+
+| Metric | model-a (Q4_K_M) — GPU A | model-b (Q8_0) — GPU B |
+| --- | --- | --- |
+| Engine | llama.cpp | Ollama |
+| Quant | Q4_K_M | Q8_0 |
+| KV cache | fp8 | fp8 |
+| Decode (t/s) | 45.2 | 32.1 |
+| Prefill (t/s) | 1,200 | 850.0 |
+| TTFT | 450 ms | 620 ms |
+| Peak VRAM | 24.0 GB | 18.0 GB |
+| tok/W | 0.21 | 0.15 |
+| Hardware | GPU A | GPU B |
+| Suite | standard | standard |
+
+*Compared 2 runs with GHNT.*`;
+  assert.equal(md, expected);
+});
+
+test('toComparisonMarkdown returns empty for fewer than 2 runs', () => {
+  assert.equal(toComparisonMarkdown([]), '');
+  assert.equal(toComparisonMarkdown([GOLDEN_DETAIL]), '');
+});
+
+test('toComparisonMarkdown sanitizes table cells', () => {
+  const runA = { ...GOLDEN_DETAIL, model: 'ev|il\nmodel', quant: '', ttfa_ms: null, cache_hit_pct: null, peak_temp_c: null };
+  const runB = { ...GOLDEN_DETAIL, model: 'other', ttfa_ms: null, cache_hit_pct: null, peak_temp_c: null };
+  const md = toComparisonMarkdown([runA, runB]);
+  assert.ok(!md.includes('ev|il'));
+  assert.ok(md.includes('ev il model'));
+  for (const line of md.split('\n').filter((l) => l.startsWith('|'))) {
+    // Two run columns + label = 3 cells per row -> exactly 4 pipe characters.
+    assert.equal(line.split('|').length - 1, 4, `row malformed: ${line}`);
+  }
+});
+
+test('toRedditMarkdown renders the metadata summary line (parity with Rust)', () => {
+  // Shared verbatim with
+  // `crates/ghnt/src/bench/export.rs::tests::reddit_markdown_metadata_line_matches_js_parity`.
+  const d = {
+    ...GOLDEN_DETAIL,
+    extras: {
+      reasoning_mode: 'default',
+      metadata: {
+        backend: 'CUDA',
+        driver_version: '550.54.14',
+        kv_quant_v: 'q4_0',
+        tensor_parallel: 2,
+        pipeline_parallel: 1,
+        n_batch: 512,
+        params_total: 35000000000,
+        params_active: 3000000000,
+        model_size_bytes: 20000000000,
+        power_limit_w: 360.0,
+        sm_clock_mhz: 2640,
+      },
+    },
+  };
+  const md = toRedditMarkdown(d);
+  const expected = '**Meta:** CUDA, driver 550.54.14, KV fp8/q4_0, TP2, PP1, n_batch 512, 35B (3B active), 18.6 GB, 4.57 bpw, cap 360 W, 2640 MHz';
+  assert.ok(md.includes(expected), md);
+  assert.ok(!toRedditMarkdown(GOLDEN_DETAIL).includes('**Meta:**'));
 });

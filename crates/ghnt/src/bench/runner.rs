@@ -21,6 +21,7 @@ use crate::bench::{
 use crate::models::{ActiveModel, LiveRuntime};
 use crate::store::UsageStore;
 use chrono::Utc;
+use futures_util::future::join_all;
 use serde_json::json;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -89,16 +90,66 @@ struct ResolvedRunPlan {
     quant_explicit: bool,
     kv_quant_explicit: bool,
     context_len_explicit: bool,
+    // Request overrides + probed adapter metadata persisted into `BenchRun.extras` (issue #2).
+    backend: String,
+    driver_version: String,
+    kv_quant_v: String,
+    split_mode: String,
+    tensor_parallel: Option<i64>,
+    pipeline_parallel: Option<i64>,
+    n_batch: Option<i64>,
+    n_ubatch: Option<i64>,
+    expert_slots: Option<i64>,
+    expert_total: Option<i64>,
+    ram_experts_mib: Option<i64>,
+    params_total: Option<i64>,
+    params_active: Option<i64>,
+    model_size_bytes: Option<i64>,
+    vram_parts: Option<crate::models::VramParts>,
+}
+
+/// Engine-native VRAM breakdown (e.g. Basalt) takes precedence; otherwise sum the
+/// per-GPU parts across all GPUs rather than only GPU 0.
+/// Sums `h.gpus` first because `sync_primary_gpu_fields()` copies `gpus[0]` into
+/// `h.vram_parts`, which would otherwise short-circuit the multi-GPU sum.
+fn sum_gpu_vram_parts(h: &crate::models::HardwareSnapshot) -> Option<crate::models::VramParts> {
+    let mut experts = 0i64;
+    let mut kv = 0i64;
+    let mut other = 0i64;
+    let mut any = false;
+    for g in &h.gpus {
+        if let Some(p) = &g.vram_parts {
+            any = true;
+            experts += p.experts;
+            kv += p.kv;
+            other += p.other;
+        }
+    }
+    if any {
+        return Some(crate::models::VramParts { experts, kv, other });
+    }
+    // Fall back to the top-level snapshot field (single-GPU or engine-native).
+    h.vram_parts.clone()
 }
 
 impl ResolvedRunPlan {
     fn metadata_refresh_needed(&self) -> bool {
+        // Engines whose adapters can report model footprint / offload metadata.
+        let footprint_engine = matches!(
+            self.engine.as_str(),
+            "ollama" | "basalt" | "llama.cpp" | "ik_llama.cpp"
+        );
         (!self.engine_explicit && (self.engine.trim().is_empty() || self.engine == "openai-compat"))
             || (!self.engine_version_explicit && self.engine_version.trim().is_empty())
             || (!self.quant_explicit && self.quant.trim().is_empty())
             || (!self.kv_quant_explicit && self.kv_quant.trim().is_empty())
             || (!self.context_len_explicit && self.context_len.is_none())
             || self.kv_capacity.is_none()
+            // Post-warmup autoload can reveal footprint/offload metadata that the
+            // initial probe missed; re-probe so it is not silently dropped.
+            || (footprint_engine
+                && (self.params_total.is_none() || self.model_size_bytes.is_none()))
+            || (self.engine == "basalt" && (self.expert_slots.is_none() || self.vram_parts.is_none()))
     }
 
     fn matches_runtime(&self, active: &ActiveModel) -> bool {
@@ -137,6 +188,46 @@ impl ResolvedRunPlan {
             self.context_len = self
                 .kv_capacity
                 .or_else(|| active.context.filter(|&value| value > 0));
+        }
+        // Issue #2: backfill adapter-reported footprint/offload metadata that may
+        // only appear after the model autoloads on warmup. Fields explicitly set
+        // via request overrides are non-empty and therefore left untouched.
+        if self.expert_slots.is_none() {
+            self.expert_slots = active.expert_slots;
+        }
+        if self.expert_total.is_none() {
+            self.expert_total = active.expert_total;
+        }
+        if self.ram_experts_mib.is_none() {
+            self.ram_experts_mib = active.ram_experts_mib;
+        }
+        if self.params_total.is_none() {
+            self.params_total = active.params_total;
+        }
+        if self.params_active.is_none() {
+            self.params_active = active.params_active;
+        }
+        if self.model_size_bytes.is_none() {
+            self.model_size_bytes = active.model_size_bytes;
+        }
+        if self.vram_parts.is_none() {
+            self.vram_parts = active.hardware.as_ref().and_then(sum_gpu_vram_parts);
+        }
+        // Issue #2: backfill backend/driver_version from the active model's
+        // hardware snapshot (covers models autoloaded on warmup).
+        // Each field has its own guard so explicit overrides on one don't
+        // block backfill of the other.
+        if let Some(hw) = active.hardware.as_ref() {
+            if self.backend.is_empty() {
+                if let Some(b) = hw.backend.as_ref() {
+                    self.backend = b.clone();
+                }
+            }
+            if self.driver_version.is_empty() {
+                if let Some(d) = hw.driver_version.as_ref() {
+                    self.driver_version = d.clone();
+                }
+            }
         }
     }
 }
@@ -692,6 +783,57 @@ impl BenchCoordinator {
             _ => "default".to_string(),
         };
 
+        // Metadata overrides + probed adapter fields persisted into `BenchRun.extras` (issue #2).
+        let opt_str = |v: &Option<String>| {
+            v.as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .unwrap_or_default()
+        };
+        let backend = {
+            let from_req = opt_str(&req.backend);
+            if !from_req.is_empty() {
+                from_req
+            } else {
+                // Prefer the matched active model's hardware, then fall back to
+                // the runtime's global hardware snapshot (covers autoloaded models
+                // and custom loopback URLs).
+                matched_active
+                    .and_then(|m| m.hardware.as_ref())
+                    .or_else(|| latest_rt.and_then(|rt| rt.hardware.as_ref()))
+                    .and_then(|h| h.backend.clone())
+                    .unwrap_or_default()
+            }
+        };
+        let driver_version = {
+            let from_req = opt_str(&req.driver_version);
+            if !from_req.is_empty() {
+                from_req
+            } else {
+                matched_active
+                    .and_then(|m| m.hardware.as_ref())
+                    .or_else(|| latest_rt.and_then(|rt| rt.hardware.as_ref()))
+                    .and_then(|h| h.driver_version.clone())
+                    .unwrap_or_default()
+            }
+        };
+        let kv_quant_v = opt_str(&req.kv_quant_v);
+        let split_mode = opt_str(&req.split_mode);
+        let tensor_parallel = req.tensor_parallel;
+        let pipeline_parallel = req.pipeline_parallel;
+        let n_batch = req.n_batch;
+        let n_ubatch = req.n_ubatch;
+        let expert_slots = matched_active.and_then(|m| m.expert_slots);
+        let expert_total = matched_active.and_then(|m| m.expert_total);
+        let ram_experts_mib = matched_active.and_then(|m| m.ram_experts_mib);
+        let params_total = matched_active.and_then(|m| m.params_total);
+        let params_active = matched_active.and_then(|m| m.params_active);
+        let model_size_bytes = matched_active.and_then(|m| m.model_size_bytes);
+        let vram_parts = matched_active
+            .and_then(|m| m.hardware.as_ref())
+            .and_then(sum_gpu_vram_parts);
+
         Ok(ResolvedRunPlan {
             run_id: Uuid::new_v4().to_string(),
             suite,
@@ -724,6 +866,21 @@ impl BenchCoordinator {
             quant_explicit,
             kv_quant_explicit,
             context_len_explicit,
+            backend,
+            driver_version,
+            kv_quant_v,
+            split_mode,
+            tensor_parallel,
+            pipeline_parallel,
+            n_batch,
+            n_ubatch,
+            expert_slots,
+            expert_total,
+            ram_experts_mib,
+            params_total,
+            params_active,
+            model_size_bytes,
+            vram_parts,
         })
     }
 
@@ -964,7 +1121,9 @@ impl BenchCoordinator {
                 }
             }
 
-            let reps = if spec.cold_vs_warm != "cold" || is_agent_cache {
+            // Concurrent points are a single batch of N streams: forcing reps=1 keeps
+            // reps_override from flattening multiple batches into one aggregate.
+            let reps = if spec.cold_vs_warm != "cold" || is_agent_cache || spec.concurrency > 1 {
                 1
             } else {
                 plan.reps_override
@@ -1099,66 +1258,130 @@ impl BenchCoordinator {
                 phase_flag.store(PHASE_PREFILL, Ordering::Release);
                 let mut last_tick = Instant::now() - Duration::from_secs(1);
 
-                let meas = execute_sse_request(
-                    &client,
-                    &SseRequestParams {
-                        base_url: &plan.target_url,
-                        model: &plan.model,
-                        prompt: prompt.final_user(),
-                        messages: Some(&prompt.messages),
-                        max_tokens: spec.gen_tokens,
-                        temperature: 0.2,
-                        seed: 42,
-                        reasoning_mode: &plan.reasoning_mode,
-                        api_key: plan.api_key.as_deref(),
-                        first_token_timeout: Duration::from_secs(120),
-                        chunk_timeout: Duration::from_secs(60),
-                    },
-                    &mut cancel_rx,
-                    |u| {
-                        phase_flag.store(PHASE_DECODE, Ordering::Release);
-                        if last_tick.elapsed() >= Duration::from_millis(300) {
-                            last_tick = Instant::now();
-                            emit_status(
-                                u.phase,
-                                idx + 1,
-                                spec.label,
-                                rep,
-                                reps,
-                                u.live_tps,
-                                "tick",
-                                None,
+                let meas_results: Vec<Result<SseMeasurement, BenchClientError>> =
+                    if spec.concurrency <= 1 {
+                        let meas = execute_sse_request(
+                            &client,
+                            &SseRequestParams {
+                                base_url: &plan.target_url,
+                                model: &plan.model,
+                                prompt: prompt.final_user(),
+                                messages: Some(&prompt.messages),
+                                max_tokens: spec.gen_tokens,
+                                temperature: 0.2,
+                                seed: 42,
+                                reasoning_mode: &plan.reasoning_mode,
+                                api_key: plan.api_key.as_deref(),
+                                first_token_timeout: Duration::from_secs(120),
+                                chunk_timeout: Duration::from_secs(60),
+                            },
+                            &mut cancel_rx,
+                            |u| {
+                                phase_flag.store(PHASE_DECODE, Ordering::Release);
+                                if last_tick.elapsed() >= Duration::from_millis(300) {
+                                    last_tick = Instant::now();
+                                    emit_status(
+                                        u.phase,
+                                        idx + 1,
+                                        spec.label,
+                                        rep,
+                                        reps,
+                                        u.live_tps,
+                                        "tick",
+                                        None,
+                                    );
+                                }
+                            },
+                        )
+                        .await;
+                        vec![meas]
+                    } else {
+                        // Concurrent multi-stream execution: spawn N parallel requests,
+                        // each with a unique prompt nonce to avoid cache sharing.
+                        let mut futures = Vec::new();
+                        for stream_idx in 0..spec.concurrency {
+                            let nonce = Uuid::new_v4().to_string();
+                            let tag = cold_nonce_tag(&nonce[..12]);
+                            let wrap = wrapper_char_len(&tag, spec.gen_tokens, false);
+                            let body_chars = calibrator.target_body_chars(eff_target_depth, wrap);
+                            let body = generate_synthetic_body(
+                                body_chars,
+                                (eff_target_depth as u64).wrapping_mul(131)
+                                    + rep as u64
+                                    + stream_idx as u64 * 7919,
                             );
+                            let stream_prompt =
+                                assemble_prompt_messages(&tag, &body, spec.gen_tokens, false);
+                            let mut stream_cancel_rx = cancel_rx.clone();
+                            let client = client.clone();
+                            let base_url = plan.target_url.clone();
+                            let model = plan.model.clone();
+                            let reasoning_mode = plan.reasoning_mode.clone();
+                            let api_key = plan.api_key.clone();
+                            let gen_tokens = spec.gen_tokens;
+                            // Transition to DECODE on the first stream chunk so the
+                            // hardware sampler resumes GPU probing during decode;
+                            // a no-op callback would leave PHASE_PREFILL set forever
+                            // and skip all GPU samples for c > 1 points.
+                            let phase_flag = phase_flag.clone();
+                            futures.push(async move {
+                                let params = SseRequestParams {
+                                    base_url: &base_url,
+                                    model: &model,
+                                    prompt: stream_prompt.final_user(),
+                                    messages: Some(&stream_prompt.messages),
+                                    max_tokens: gen_tokens,
+                                    temperature: 0.2,
+                                    seed: 42,
+                                    reasoning_mode: &reasoning_mode,
+                                    api_key: api_key.as_deref(),
+                                    first_token_timeout: Duration::from_secs(120),
+                                    chunk_timeout: Duration::from_secs(60),
+                                };
+                                execute_sse_request(
+                                    &client,
+                                    &params,
+                                    &mut stream_cancel_rx,
+                                    move |_| {
+                                        phase_flag.store(PHASE_DECODE, Ordering::Release);
+                                    },
+                                )
+                                .await
+                            });
                         }
-                    },
-                )
-                .await;
+                        join_all(futures).await
+                    };
                 phase_flag.store(PHASE_IDLE, Ordering::Release);
                 let pt_hw = sampler.slice_since(hw_mark);
 
-                match meas {
-                    Ok(m) => {
-                        if let Some(pt) = m.prompt_tokens.filter(|&x| x > 0) {
-                            calibrator.refine(prompt.total_chars, pt as usize);
+                for meas in meas_results {
+                    match meas {
+                        Ok(m) => {
+                            if let Some(pt) = m.prompt_tokens.filter(|&x| x > 0) {
+                                calibrator.refine(prompt.total_chars, pt as usize);
+                            }
+                            rep_measures.push((m, pt_hw.clone()));
                         }
-                        rep_measures.push((m, pt_hw));
+                        Err(BenchClientError::Cancelled) => {
+                            cancelled = true;
+                            break;
+                        }
+                        Err(BenchClientError::ContextOverflow(msg)) => {
+                            skipped_points.push(json!({
+                                "label": spec.label,
+                                "reason": format!("context overflow: {msg}")
+                            }));
+                            overflow_hit = true;
+                            break;
+                        }
+                        Err(other) => {
+                            hard_error = Some(format!("{} rep {rep} failed: {other}", spec.label));
+                            break;
+                        }
                     }
-                    Err(BenchClientError::Cancelled) => {
-                        cancelled = true;
-                        break;
-                    }
-                    Err(BenchClientError::ContextOverflow(msg)) => {
-                        skipped_points.push(json!({
-                            "label": spec.label,
-                            "reason": format!("context overflow: {msg}")
-                        }));
-                        overflow_hit = true;
-                        break;
-                    }
-                    Err(other) => {
-                        hard_error = Some(format!("{} rep {rep} failed: {other}", spec.label));
-                        break;
-                    }
+                }
+                if cancelled || hard_error.is_some() || overflow_hit {
+                    break;
                 }
             }
 
@@ -1484,10 +1707,19 @@ impl BenchCoordinator {
             } else {
                 ((spec.target_depth as f64 / pp) * 1000.0).round() as i64
             };
-            let ttfa_ms = if reasoning_mode == "no_think" {
-                Some(ttft_ms + 15)
+            // Simulate concurrency degradation for c > 1 points so point-level metrics
+            // and extras agree: per-stream throughput drops, TTFT rises under load.
+            let load_factor = if spec.concurrency > 1 {
+                1.0 + (spec.concurrency as f64 - 1.0) * 0.15
             } else {
-                Some(ttft_ms + 980)
+                1.0
+            };
+            let eff_tg = tg / load_factor.sqrt();
+            let eff_ttft_ms = (ttft_ms as f64 * load_factor) as i64;
+            let ttfa_ms = if reasoning_mode == "no_think" {
+                Some(eff_ttft_ms + 15)
+            } else {
+                Some(eff_ttft_ms + 980)
             };
             let power_w = 216.0;
             let cache_pct = if is_warm {
@@ -1507,22 +1739,34 @@ impl BenchCoordinator {
                 reps: spec.reps as i64,
                 pp_tps: Some(pp),
                 pp_stddev: if spec.reps > 1 { Some(32.0) } else { None },
-                tg_tps: Some(tg),
+                tg_tps: Some(eff_tg),
                 tg_stddev: if spec.reps > 1 { Some(0.9) } else { None },
-                ttft_ms: Some(ttft_ms),
+                ttft_ms: Some(eff_ttft_ms),
                 ttfa_ms,
                 cache_hit_pct: Some(cache_pct),
                 peak_vram_bytes: Some(vram),
                 avg_power_w: Some(power_w),
-                tok_per_watt: Some(((tg / power_w) * 100.0).round() / 100.0),
+                tok_per_watt: Some(((eff_tg / power_w) * 100.0).round() / 100.0),
                 duration_ms: Some(3200),
                 finish: "stop".to_string(),
-                extras: json!({
-                    "itl_p50_ms": ((1000.0 / tg) * 10.0).round() / 10.0,
-                    "itl_p95_ms": ((1000.0 / tg * 1.18) * 10.0).round() / 10.0,
-                    "tpot_ms": ((1000.0 / tg) * 10.0).round() / 10.0,
-                    "ttfa_truncated": false,
-                }),
+                extras: {
+                    let mut extras = json!({
+                        "itl_p50_ms": ((1000.0 / eff_tg) * 10.0).round() / 10.0,
+                        "itl_p95_ms": ((1000.0 / eff_tg * 1.18) * 10.0).round() / 10.0,
+                        "tpot_ms": ((1000.0 / eff_tg) * 10.0).round() / 10.0,
+                        "ttfa_truncated": false,
+                    });
+                    if spec.concurrency > 1 {
+                        let aggregate_tg = eff_tg * spec.concurrency as f64;
+                        extras["concurrency"] = json!(spec.concurrency);
+                        extras["stream_count"] = json!(spec.concurrency);
+                        extras["aggregate_tg_tps"] = json!((aggregate_tg * 10.0).round() / 10.0);
+                        extras["aggregate_pp_tps"] = json!((pp * spec.concurrency as f64) as i64);
+                        extras["per_stream_tg_tps"] = json!((eff_tg * 10.0).round() / 10.0);
+                        extras["ttft_under_load_ms"] = json!(eff_ttft_ms);
+                    }
+                    extras
+                },
             });
         }
 
@@ -1558,11 +1802,20 @@ impl BenchCoordinator {
                 model,
                 quant,
                 kv_quant,
-                flash_attn: Some(true),
-                context_len: Some(262_144),
+                flash_attn: req.flash_attn,
+                context_len: req.context_len.or(Some(262_144)),
                 engine,
-                engine_version: "demo-0.2".to_string(),
-                speculative_mode: String::new(),
+                engine_version: req
+                    .engine_version
+                    .clone()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "demo-0.2".to_string()),
+                speculative_mode: req
+                    .speculative_mode
+                    .clone()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string(),
                 harness: suite.locked_harness.to_string(),
                 session_key: String::new(),
                 hardware_fingerprint: hw_fp,
@@ -1587,12 +1840,60 @@ impl BenchCoordinator {
                 duration_ms: Some(start.elapsed().as_millis() as i64),
                 notes: req.notes.unwrap_or_default(),
                 tags: req.tags.unwrap_or_default(),
-                extras: json!({
-                    "reasoning_mode": reasoning_mode,
-                    "temperature": 0.2,
-                    "seed": 42,
-                    "validity_warnings": [],
-                }),
+                extras: {
+                    let mut metadata = json!({});
+                    if let Some(v) = req
+                        .backend
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        metadata["backend"] = json!(v);
+                    }
+                    if let Some(v) = req
+                        .driver_version
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        metadata["driver_version"] = json!(v);
+                    }
+                    if let Some(v) = req
+                        .kv_quant_v
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        metadata["kv_quant_v"] = json!(v);
+                    }
+                    if let Some(v) = req
+                        .split_mode
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        metadata["split_mode"] = json!(v);
+                    }
+                    if let Some(v) = req.tensor_parallel {
+                        metadata["tensor_parallel"] = json!(v);
+                    }
+                    if let Some(v) = req.pipeline_parallel {
+                        metadata["pipeline_parallel"] = json!(v);
+                    }
+                    if let Some(v) = req.n_batch {
+                        metadata["n_batch"] = json!(v);
+                    }
+                    if let Some(v) = req.n_ubatch {
+                        metadata["n_ubatch"] = json!(v);
+                    }
+                    json!({
+                        "reasoning_mode": reasoning_mode,
+                        "temperature": 0.2,
+                        "seed": 42,
+                        "validity_warnings": [],
+                        "metadata": metadata,
+                    })
+                },
             },
             points,
         };
@@ -1710,6 +2011,10 @@ struct HwSample {
     ram_total_bytes: Option<i64>,
     temp_c: Option<i64>,
     power_w: Option<f64>,
+    power_limit_w: Option<f64>,
+    sm_clock_mhz: Option<i64>,
+    pcie_rx_mb: Option<f64>,
+    pcie_tx_mb: Option<f64>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -1726,6 +2031,10 @@ struct RunHwSummary {
     ram_total_bytes: Option<i64>,
     peak_temp_c: Option<i64>,
     decode_avg_power_w: Option<f64>,
+    power_limit_w: Option<f64>,
+    sm_clock_mhz: Option<i64>,
+    pcie_rx_mb: Option<f64>,
+    pcie_tx_mb: Option<f64>,
 }
 
 struct HwSamplerHandle {
@@ -1779,6 +2088,32 @@ impl HwSamplerHandle {
                             } else {
                                 snap.gpu_power
                             };
+                            let power_limit_sum: Option<f64> = if !snap.gpus.is_empty() {
+                                let vals: Vec<f64> =
+                                    snap.gpus.iter().filter_map(|g| g.power_limit).collect();
+                                if vals.is_empty() {
+                                    snap.gpu_power_limit
+                                } else {
+                                    Some(vals.into_iter().sum())
+                                }
+                            } else {
+                                snap.gpu_power_limit
+                            };
+                            let sm_clock_max: Option<i64> = if !snap.gpus.is_empty() {
+                                snap.gpus.iter().filter_map(|g| g.sm_clock).max().or(snap.sm_clock)
+                            } else {
+                                snap.sm_clock
+                            };
+                            let pcie_rx_max: Option<f64> = if !snap.gpus.is_empty() {
+                                snap.gpus.iter().filter_map(|g| g.pcie_rx_mb).reduce(f64::max).or(snap.pcie_rx_mb)
+                            } else {
+                                snap.pcie_rx_mb
+                            };
+                            let pcie_tx_max: Option<f64> = if !snap.gpus.is_empty() {
+                                snap.gpus.iter().filter_map(|g| g.pcie_tx_mb).reduce(f64::max).or(snap.pcie_tx_mb)
+                            } else {
+                                snap.pcie_tx_mb
+                            };
                             if let Ok(mut buf) = samples_bg.lock() {
                                 buf.push(HwSample {
                                     phase: ph,
@@ -1787,6 +2122,10 @@ impl HwSamplerHandle {
                                     ram_total_bytes: snap.ram_total,
                                     temp_c: temp_max,
                                     power_w: power_sum,
+                                    power_limit_w: power_limit_sum,
+                                    sm_clock_mhz: sm_clock_max,
+                                    pcie_rx_mb: pcie_rx_max,
+                                    pcie_tx_mb: pcie_tx_max,
                                 });
                             }
                         }
@@ -1853,6 +2192,20 @@ impl HwSamplerHandle {
         } else {
             mean_opt(buf.iter().filter_map(|s| s.power_w))
         };
+        fn max_f64<I: Iterator<Item = f64>>(mut it: I) -> Option<f64> {
+            let mut acc: Option<f64> = None;
+            for v in it.by_ref() {
+                acc = Some(match acc {
+                    Some(a) => a.max(v),
+                    None => v,
+                });
+            }
+            acc
+        }
+        let power_limit_w = max_f64(buf.iter().filter_map(|s| s.power_limit_w));
+        let sm_clock_mhz = buf.iter().filter_map(|s| s.sm_clock_mhz).max();
+        let pcie_rx_mb = max_f64(buf.iter().filter_map(|s| s.pcie_rx_mb));
+        let pcie_tx_mb = max_f64(buf.iter().filter_map(|s| s.pcie_tx_mb));
         RunHwSummary {
             vram_baseline_bytes,
             peak_vram_bytes,
@@ -1860,6 +2213,10 @@ impl HwSamplerHandle {
             ram_total_bytes,
             peak_temp_c,
             decode_avg_power_w,
+            power_limit_w,
+            sm_clock_mhz,
+            pcie_rx_mb,
+            pcie_tx_mb,
         }
     }
 }
@@ -1970,6 +2327,48 @@ fn aggregate_point(
         .iter()
         .any(|(measurement, _)| measurement.finish == "length");
 
+    // Concurrency metrics: when spec.concurrency > 1, each rep is a set of parallel
+    // streams. Report aggregate throughput (sum), per-stream average, and worst-case
+    // TTFT under load.
+    let mut extras = json!({
+        "ttfa_truncated": ttfa_truncated,
+        "finish_length": finish_length,
+        "itl_p50_ms": itl_p50,
+        "itl_p95_ms": itl_p95,
+        "tpot_ms": tpot_ms,
+        "native_pp_tps": native_pp,
+        "native_tg_tps": native_tg,
+        "fresh_input_tokens": fresh_input_tokens,
+        "prefill_seconds": prefill_seconds,
+        "reasoning_chunks": reasoning_chunks,
+        "answer_chunks": answer_chunks,
+    });
+    if spec.concurrency > 1 {
+        let stream_count = reps.len();
+        // Wall-clock aggregates: total tokens divided by the batch's elapsed time.
+        // Summing per-stream tg_tps would overstate serial/queued servers, because
+        // each stream's tg_tps is measured over its own decode span.
+        let wall_s = reps
+            .iter()
+            .map(|(m, _)| m.duration_ms)
+            .max()
+            .unwrap_or(0)
+            .max(1) as f64
+            / 1000.0;
+        let total_gen_tokens: i64 = reps.iter().filter_map(|(m, _)| m.completion_tokens).sum();
+        let aggregate_tg_tps = total_gen_tokens as f64 / wall_s;
+        let total_prompt_tokens: i64 = reps.iter().filter_map(|(m, _)| m.prompt_tokens).sum();
+        let max_ttft_s = ttft_vals.iter().max().copied().unwrap_or(0).max(1) as f64 / 1000.0;
+        let aggregate_pp_tps = total_prompt_tokens as f64 / max_ttft_s;
+        let ttft_under_load_ms = ttft_vals.iter().max().copied();
+        extras["concurrency"] = json!(spec.concurrency);
+        extras["stream_count"] = json!(stream_count);
+        extras["aggregate_tg_tps"] = json!(round1(aggregate_tg_tps));
+        extras["aggregate_pp_tps"] = json!(round1(aggregate_pp_tps));
+        extras["per_stream_tg_tps"] = json!(tg_mean);
+        extras["ttft_under_load_ms"] = json!(ttft_under_load_ms);
+    }
+
     BenchPoint {
         seq,
         label: spec.label.to_string(),
@@ -1988,21 +2387,14 @@ fn aggregate_point(
         peak_vram_bytes: reps.iter().filter_map(|(_, hw)| hw.peak_vram_bytes).max(),
         avg_power_w,
         tok_per_watt,
-        duration_ms: Some(reps.iter().map(|(m, _)| m.duration_ms).sum()),
-        finish,
-        extras: json!({
-            "ttfa_truncated": ttfa_truncated,
-            "finish_length": finish_length,
-            "itl_p50_ms": itl_p50,
-            "itl_p95_ms": itl_p95,
-            "tpot_ms": tpot_ms,
-            "native_pp_tps": native_pp,
-            "native_tg_tps": native_tg,
-            "fresh_input_tokens": fresh_input_tokens,
-            "prefill_seconds": prefill_seconds,
-            "reasoning_chunks": reasoning_chunks,
-            "answer_chunks": answer_chunks,
+        // Concurrent streams run in one wall-clock batch (max), sequential reps add up (sum).
+        duration_ms: Some(if spec.concurrency > 1 {
+            reps.iter().map(|(m, _)| m.duration_ms).max().unwrap_or(0)
+        } else {
+            reps.iter().map(|(m, _)| m.duration_ms).sum()
         }),
+        finish,
+        extras,
     }
 }
 
@@ -2207,6 +2599,74 @@ fn build_run_detail(
         "temperature": 0.2,
         "seed": 42,
     });
+    // Issue #2 metadata: request overrides + probed adapter/hardware fields, namespaced
+    // under `extras.metadata` so they persist, export, and stay out of the way of core metrics.
+    {
+        let mut meta = serde_json::Map::new();
+        if !plan.backend.trim().is_empty() {
+            meta.insert("backend".into(), json!(plan.backend.trim()));
+        }
+        if !plan.driver_version.trim().is_empty() {
+            meta.insert("driver_version".into(), json!(plan.driver_version.trim()));
+        }
+        if !plan.kv_quant_v.trim().is_empty() {
+            meta.insert("kv_quant_v".into(), json!(plan.kv_quant_v.trim()));
+        }
+        if !plan.split_mode.trim().is_empty() {
+            meta.insert("split_mode".into(), json!(plan.split_mode.trim()));
+        }
+        if let Some(v) = plan.tensor_parallel {
+            meta.insert("tensor_parallel".into(), json!(v));
+        }
+        if let Some(v) = plan.pipeline_parallel {
+            meta.insert("pipeline_parallel".into(), json!(v));
+        }
+        if let Some(v) = plan.n_batch {
+            meta.insert("n_batch".into(), json!(v));
+        }
+        if let Some(v) = plan.n_ubatch {
+            meta.insert("n_ubatch".into(), json!(v));
+        }
+        if let Some(v) = plan.expert_slots {
+            meta.insert("expert_slots".into(), json!(v));
+        }
+        if let Some(v) = plan.expert_total {
+            meta.insert("expert_total".into(), json!(v));
+        }
+        if let Some(v) = plan.ram_experts_mib {
+            meta.insert("ram_experts_mib".into(), json!(v));
+        }
+        if let Some(v) = plan.params_total {
+            meta.insert("params_total".into(), json!(v));
+        }
+        if let Some(v) = plan.params_active {
+            meta.insert("params_active".into(), json!(v));
+        }
+        if let Some(v) = plan.model_size_bytes {
+            meta.insert("model_size_bytes".into(), json!(v));
+        }
+        if let Some(ref vp) = plan.vram_parts {
+            meta.insert(
+                "vram_parts".into(),
+                json!({ "experts": vp.experts, "kv": vp.kv, "other": vp.other }),
+            );
+        }
+        if let Some(v) = hw.power_limit_w {
+            meta.insert("power_limit_w".into(), json!(v));
+        }
+        if let Some(v) = hw.sm_clock_mhz {
+            meta.insert("sm_clock_mhz".into(), json!(v));
+        }
+        if let Some(v) = hw.pcie_rx_mb {
+            meta.insert("pcie_rx_mb".into(), json!(v));
+        }
+        if let Some(v) = hw.pcie_tx_mb {
+            meta.insert("pcie_tx_mb".into(), json!(v));
+        }
+        if !meta.is_empty() {
+            extras["metadata"] = serde_json::Value::Object(meta);
+        }
+    }
     if let Some(parked) = parked_pt {
         let cold_ttft = cold_pts.first().and_then(|p| p.ttft_ms);
         let warm_ttft = warm_pt.and_then(|p| p.ttft_ms);
@@ -2830,6 +3290,7 @@ mod tests {
             gen_tokens: 128,
             cold_vs_warm: "cold",
             reps: 1,
+            concurrency: 1,
         };
         let first = aggregate_point(
             0,
@@ -2919,6 +3380,21 @@ mod tests {
             quant_explicit: false,
             kv_quant_explicit: false,
             context_len_explicit: false,
+            backend: String::new(),
+            driver_version: String::new(),
+            kv_quant_v: String::new(),
+            split_mode: String::new(),
+            tensor_parallel: None,
+            pipeline_parallel: None,
+            n_batch: None,
+            n_ubatch: None,
+            expert_slots: None,
+            expert_total: None,
+            ram_experts_mib: None,
+            params_total: None,
+            params_active: None,
+            model_size_bytes: None,
+            vram_parts: None,
         }
     }
 
@@ -2928,6 +3404,20 @@ mod tests {
         active.quant = "MXFP4".to_string();
         active.kv = "fp8".to_string();
         active.context = Some(262_144);
+        active.params_total = Some(35_000_000_000);
+        active.params_active = Some(3_000_000_000);
+        active.model_size_bytes = Some(20_000_000_000);
+        active.expert_slots = Some(8);
+        active.expert_total = Some(8);
+        active.ram_experts_mib = Some(4096);
+        active.hardware = Some(crate::models::HardwareSnapshot {
+            vram_parts: Some(crate::models::VramParts {
+                experts: 7000,
+                kv: 2000,
+                other: 5000,
+            }),
+            ..Default::default()
+        });
         active.live = Some(crate::models::LivePhase {
             kv_capacity: Some(131_072),
             ..Default::default()
@@ -2949,6 +3439,13 @@ mod tests {
         assert_eq!(plan.kv_quant, "fp8");
         assert_eq!(plan.context_len, Some(131_072));
         assert_eq!(plan.kv_capacity, Some(131_072));
+        assert_eq!(plan.params_total, Some(35_000_000_000));
+        assert_eq!(plan.params_active, Some(3_000_000_000));
+        assert_eq!(plan.model_size_bytes, Some(20_000_000_000));
+        assert_eq!(plan.expert_slots, Some(8));
+        assert_eq!(plan.expert_total, Some(8));
+        assert_eq!(plan.ram_experts_mib, Some(4096));
+        assert_eq!(plan.vram_parts.as_ref().map(|p| p.experts), Some(7000));
         assert!(!plan.metadata_refresh_needed());
     }
 
@@ -2988,6 +3485,103 @@ mod tests {
 
         assert_eq!(plan.engine, "ollama");
         assert!(plan.engine_version.is_empty());
+    }
+
+    #[test]
+    fn build_run_detail_persists_issue2_metadata_into_extras() {
+        let mut plan = metadata_test_plan();
+        plan.backend = "CUDA".to_string();
+        plan.driver_version = "550.54.14".to_string();
+        plan.kv_quant_v = "q4_0".to_string();
+        plan.split_mode = "layer".to_string();
+        plan.tensor_parallel = Some(2);
+        plan.pipeline_parallel = Some(1);
+        plan.n_batch = Some(512);
+        plan.n_ubatch = Some(256);
+        plan.expert_slots = Some(8);
+        plan.expert_total = Some(8);
+        plan.ram_experts_mib = Some(4096);
+        plan.params_total = Some(35_000_000_000);
+        plan.params_active = Some(3_000_000_000);
+        plan.model_size_bytes = Some(20_000_000_000);
+        plan.vram_parts = Some(crate::models::VramParts {
+            experts: 7000,
+            kv: 2000,
+            other: 5000,
+        });
+
+        let hw = RunHwSummary {
+            power_limit_w: Some(360.0),
+            sm_clock_mhz: Some(2640),
+            pcie_rx_mb: Some(12.5),
+            pcie_tx_mb: Some(9.5),
+            ..Default::default()
+        };
+
+        let detail = build_run_detail(
+            &plan,
+            "completed",
+            "synthetic_runner",
+            "client_sse",
+            1_798_286_400,
+            1000,
+            "fp".to_string(),
+            "label".to_string(),
+            vec![],
+            "cpu".to_string(),
+            0,
+            "os".to_string(),
+            vec![],
+            &hw,
+            vec![],
+            None,
+        );
+        let meta = &detail.run.extras["metadata"];
+        assert_eq!(meta["backend"], json!("CUDA"));
+        assert_eq!(meta["driver_version"], json!("550.54.14"));
+        assert_eq!(meta["kv_quant_v"], json!("q4_0"));
+        assert_eq!(meta["split_mode"], json!("layer"));
+        assert_eq!(meta["tensor_parallel"], json!(2));
+        assert_eq!(meta["pipeline_parallel"], json!(1));
+        assert_eq!(meta["n_batch"], json!(512));
+        assert_eq!(meta["n_ubatch"], json!(256));
+        assert_eq!(meta["expert_slots"], json!(8));
+        assert_eq!(meta["expert_total"], json!(8));
+        assert_eq!(meta["ram_experts_mib"], json!(4096));
+        assert_eq!(meta["params_total"], json!(35_000_000_000i64));
+        assert_eq!(meta["params_active"], json!(3_000_000_000i64));
+        assert_eq!(meta["model_size_bytes"], json!(20_000_000_000i64));
+        assert_eq!(meta["vram_parts"]["experts"], json!(7000));
+        assert_eq!(meta["vram_parts"]["kv"], json!(2000));
+        assert_eq!(meta["power_limit_w"], json!(360.0));
+        assert_eq!(meta["sm_clock_mhz"], json!(2640));
+        assert_eq!(meta["pcie_rx_mb"], json!(12.5));
+        assert_eq!(meta["pcie_tx_mb"], json!(9.5));
+    }
+
+    #[test]
+    fn build_run_detail_omits_empty_metadata() {
+        let plan = metadata_test_plan();
+        let hw = RunHwSummary::default();
+        let detail = build_run_detail(
+            &plan,
+            "completed",
+            "synthetic_runner",
+            "client_sse",
+            1_798_286_400,
+            1000,
+            "fp".to_string(),
+            "label".to_string(),
+            vec![],
+            "cpu".to_string(),
+            0,
+            "os".to_string(),
+            vec![],
+            &hw,
+            vec![],
+            None,
+        );
+        assert!(detail.run.extras.get("metadata").is_none());
     }
 
     #[test]

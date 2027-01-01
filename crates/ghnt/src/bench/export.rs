@@ -88,6 +88,17 @@ pub fn compute_import_hash(detail: &BenchRunDetail) -> String {
         )
         .as_bytes(),
     );
+    // Asymmetric KV value type lives in extras.metadata (issue #2); include it in the
+    // dedup hash only when present so hashes of older runs remain unchanged.
+    if let Some(kv_quant_v) = r
+        .extras
+        .get("metadata")
+        .and_then(|m| m.get("kv_quant_v"))
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+    {
+        h.update(format!("|kv_quant_v={kv_quant_v}").as_bytes());
+    }
     for p in &detail.points {
         h.update(
             format!(
@@ -222,17 +233,42 @@ pub fn to_reddit_markdown(detail: &BenchRunDetail) -> String {
     out.push_str(&line2);
     out.push('\n');
     out.push_str(&line3);
-    out.push_str("\n\n| ");
+    out.push('\n');
+    if let Some(meta_line) = metadata_summary_line(r) {
+        out.push_str(&meta_line);
+        out.push('\n');
+    }
+    out.push_str("\n| ");
     out.push_str(&headers.join(" | "));
     out.push_str(" |\n| ");
     out.push_str(&aligns.join(" | "));
     out.push_str(" |\n");
 
     for p in &detail.points {
+        // Concurrency: append c=N to the label only if not already present
+        // (built-in concurrency points are labeled "c=2", "c=4", etc.).
+        let conc = p
+            .extras
+            .get("concurrency")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(1);
+        let label = if conc > 1 && !p.label.contains(&format!("c={conc}")) {
+            format!("{} (c={conc})", p.label)
+        } else {
+            p.label.clone()
+        };
+        let tg_val = if conc > 1 {
+            p.extras
+                .get("aggregate_tg_tps")
+                .and_then(|v| v.as_f64())
+                .or(p.tg_tps)
+        } else {
+            p.tg_tps
+        };
         let mut cells: Vec<String> = vec![
-            p.label.clone(),
+            label,
             fmt_tps(p.pp_tps, p.pp_stddev),
-            fmt_tps(p.tg_tps, p.tg_stddev),
+            fmt_tps(tg_val, p.tg_stddev),
             fmt_ms(p.ttft_ms),
         ];
         if inc_ttfa {
@@ -281,6 +317,135 @@ pub fn to_reddit_markdown(detail: &BenchRunDetail) -> String {
     out
 }
 
+/// Compact metadata summary line for `to_reddit_markdown` (JS parity: `toRedditMarkdown`
+/// in `web/src/lib/benchExport.js`). Returns `None` when no metadata is present, so
+/// golden fixtures keep byte-identical output.
+fn metadata_summary_line(r: &BenchRun) -> Option<String> {
+    let obj = r.extras.get("metadata")?.as_object()?;
+    // JS number formatting parity: integral floats print without a decimal point.
+    let js_num = |v: f64| -> String {
+        if v.fract() == 0.0 && v.abs() < 9.0e15 {
+            format!("{}", v as i64)
+        } else {
+            format!("{v}")
+        }
+    };
+    let fmt_params = |n: i64| -> String {
+        if n >= 1_000_000_000 {
+            let s = format!("{:.2}", n as f64 / 1e9);
+            format!("{}B", s.trim_end_matches('0').trim_end_matches('.'))
+        } else if n >= 1_000_000 {
+            let s = format!("{:.1}", n as f64 / 1e6);
+            format!("{}M", s.trim_end_matches('0').trim_end_matches('.'))
+        } else {
+            n.to_string()
+        }
+    };
+    let get_s = |k: &str| {
+        obj.get(k)
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+    };
+    let get_i = |k: &str| obj.get(k).and_then(|v| v.as_i64());
+    let get_f = |k: &str| obj.get(k).and_then(|v| v.as_f64());
+
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(v) = get_s("backend") {
+        parts.push(v.to_string());
+    }
+    if let Some(v) = get_s("driver_version") {
+        parts.push(format!("driver {v}"));
+    }
+    if let Some(v) = get_s("kv_quant_v") {
+        let k = if r.kv_quant.is_empty() {
+            "?"
+        } else {
+            r.kv_quant.as_str()
+        };
+        parts.push(format!("KV {k}/{v}"));
+    }
+    if let Some(v) = get_s("split_mode") {
+        parts.push(format!("split {v}"));
+    }
+    if let Some(v) = get_i("tensor_parallel") {
+        parts.push(format!("TP{v}"));
+    }
+    if let Some(v) = get_i("pipeline_parallel") {
+        parts.push(format!("PP{v}"));
+    }
+    if let Some(v) = get_i("n_batch") {
+        parts.push(format!("n_batch {v}"));
+    }
+    if let Some(v) = get_i("n_ubatch") {
+        parts.push(format!("n_ubatch {v}"));
+    }
+    if let Some(v) = get_i("n_gpu_layers") {
+        parts.push(format!("{v} GPU layers"));
+    }
+    let experts = get_i("expert_slots");
+    let expert_total = get_i("expert_total");
+    if experts.is_some() || expert_total.is_some() {
+        parts.push(format!(
+            "experts {}/{}",
+            experts
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "?".to_string()),
+            expert_total
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "?".to_string())
+        ));
+    }
+    if let Some(v) = get_i("ram_experts_mib") {
+        parts.push(format!("CPU experts {v} MiB"));
+    }
+    if let Some(total) = get_i("params_total") {
+        parts.push(match get_i("params_active") {
+            Some(active) => format!("{} ({} active)", fmt_params(total), fmt_params(active)),
+            None => fmt_params(total),
+        });
+    }
+    if let Some(v) = get_i("model_size_bytes") {
+        parts.push(fmt_gb(Some(v)));
+        // Derive bits-per-weight (bpw) when both size and param count are known.
+        if let Some(total) = get_i("params_total") {
+            if total > 0 {
+                let bpw = (v as f64 * 8.0) / total as f64;
+                parts.push(format!("{bpw:.2} bpw"));
+            }
+        }
+    }
+    if let Some(vp) = obj.get("vram_parts").and_then(|v| v.as_object()) {
+        // vram_parts values are stored in bytes; convert to MiB for display.
+        const BYTES_PER_MIB: f64 = 1024.0 * 1024.0;
+        let e = vp.get("experts").and_then(|v| v.as_i64()).unwrap_or(0);
+        let k = vp.get("kv").and_then(|v| v.as_i64()).unwrap_or(0);
+        let o = vp.get("other").and_then(|v| v.as_i64()).unwrap_or(0);
+        let e_mib = (e as f64 / BYTES_PER_MIB).round() as i64;
+        let k_mib = (k as f64 / BYTES_PER_MIB).round() as i64;
+        let o_mib = (o as f64 / BYTES_PER_MIB).round() as i64;
+        parts.push(format!("VRAM E{e_mib}/K{k_mib}/O{o_mib} MiB"));
+    }
+    if let Some(v) = get_f("power_limit_w") {
+        parts.push(format!("cap {} W", js_num(v)));
+    }
+    if let Some(v) = get_i("sm_clock_mhz") {
+        parts.push(format!("{v} MHz"));
+    }
+    let rx = get_f("pcie_rx_mb");
+    let tx = get_f("pcie_tx_mb");
+    if rx.is_some() || tx.is_some() {
+        parts.push(format!(
+            "PCIe {}/{} MB/s",
+            rx.map(js_num).unwrap_or_else(|| "?".to_string()),
+            tx.map(js_num).unwrap_or_else(|| "?".to_string())
+        ));
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    Some(format!("**Meta:** {}", sanitize_note(&parts.join(", "))))
+}
+
 fn point_ttfa_truncated(p: &BenchPoint) -> bool {
     p.extras
         .get("ttfa_truncated")
@@ -293,10 +458,14 @@ fn engine_display_name(raw: &str) -> String {
         "basalt" | "strata" => "Basalt".to_string(),
         "ollama" => "Ollama".to_string(),
         "llamacpp" | "llama.cpp" | "llama" => "llama.cpp".to_string(),
+        "ik_llama" | "ik-llama" | "ik_llama.cpp" => "ik_llama.cpp".to_string(),
         "vllm" => "vLLM".to_string(),
         "sglang" => "SGLang".to_string(),
         "lmstudio" | "lm-studio" => "LM Studio".to_string(),
         "mlx" | "mlx_lm" | "mlx-lm" => "mlx-lm".to_string(),
+        "koboldcpp" | "kobold" => "KoboldCpp".to_string(),
+        "tabbyapi" | "tabby" | "exllama" | "exllamav2" | "exllamav3" => "TabbyAPI".to_string(),
+        "ktransformers" | "ktransformer" => "ktransformers".to_string(),
         "" => "Unknown".to_string(),
         _ => raw.trim().to_string(),
     }
@@ -570,6 +739,213 @@ pub fn sanitize_bench_detail(d: &BenchRunDetail) -> BenchRunDetail {
     }
 }
 
+/// Render a Markdown comparison table for multiple runs — one column per run.
+/// JS parity: `toComparisonMarkdown` in `web/src/lib/benchExport.js`.
+pub fn to_comparison_markdown(details: &[BenchRunDetail]) -> String {
+    let runs: Vec<&BenchRunDetail> = details.iter().filter(|d| !d.run.model.is_empty()).collect();
+    if runs.len() < 2 {
+        return String::new();
+    }
+
+    // Table cells must not contain pipes or line breaks; sanitize like to_reddit_markdown.
+    fn cell(raw: &str) -> String {
+        sanitize_inline_text(&raw.replace(['|', '\r', '\n'], " "))
+    }
+    fn cell_or_dash(raw: &str) -> String {
+        let c = cell(raw);
+        if c.is_empty() {
+            "-".to_string()
+        } else {
+            c
+        }
+    }
+
+    let multi_hw = {
+        let mut seen = std::collections::HashSet::new();
+        for d in &runs {
+            let key = if !d.run.hardware_fingerprint.is_empty() {
+                d.run.hardware_fingerprint.clone()
+            } else {
+                d.run.hardware_label.clone()
+            };
+            if !key.is_empty() {
+                seen.insert(key);
+            }
+        }
+        seen.len() > 1 || runs.iter().any(|d| d.run.source == "imported_json")
+    };
+
+    let headers: Vec<String> = runs
+        .iter()
+        .map(|d| {
+            let r = &d.run;
+            let tag = if !r.quant.is_empty() {
+                format!("{} ({})", cell(&r.model), cell(&r.quant))
+            } else {
+                cell(&r.model)
+            };
+            let suffix = if multi_hw && !r.hardware_label.is_empty() {
+                cell(&r.hardware_label)
+            } else {
+                engine_display_name(&r.engine)
+            };
+            format!("{tag} — {suffix}")
+        })
+        .collect();
+
+    let any_has_cache = runs.iter().any(|d| d.run.cache_hit_pct.is_some());
+    let any_has_temp = runs.iter().any(|d| d.run.peak_temp_c.is_some());
+    let any_has_tok_w = runs.iter().any(|d| d.run.tok_per_watt.is_some());
+    let any_has_ttfa = runs.iter().any(|d| d.run.ttfa_ms.is_some());
+    let any_has_backend = runs.iter().any(|d| {
+        d.run
+            .extras
+            .get("metadata")
+            .and_then(|m| m.get("backend"))
+            .and_then(|v| v.as_str())
+            .is_some()
+    });
+
+    // Helper: read a string field from extras.metadata.
+    let meta_str = |d: &BenchRunDetail, key: &str| -> Option<String> {
+        d.run
+            .extras
+            .get("metadata")
+            .and_then(|m| m.get(key))
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+    };
+
+    let mut rows: Vec<(&str, Vec<String>)> = vec![
+        (
+            "Engine",
+            runs.iter()
+                .map(|d| {
+                    let r = &d.run;
+                    let mut s = engine_display_name(&r.engine);
+                    if !r.engine_version.is_empty() {
+                        s.push(' ');
+                        s.push_str(&cell(&r.engine_version));
+                    }
+                    s
+                })
+                .collect(),
+        ),
+        (
+            "Quant",
+            runs.iter().map(|d| cell_or_dash(&d.run.quant)).collect(),
+        ),
+        (
+            "KV cache",
+            runs.iter()
+                .map(|d| {
+                    let kv = cell_or_dash(&d.run.kv_quant);
+                    match meta_str(d, "kv_quant_v") {
+                        Some(kv_v) if !kv_v.is_empty() => {
+                            let kv_base = if d.run.kv_quant.is_empty() {
+                                "?".to_string()
+                            } else {
+                                cell(&d.run.kv_quant)
+                            };
+                            cell_or_dash(&format!("{kv_base}/{kv_v}"))
+                        }
+                        _ => kv,
+                    }
+                })
+                .collect(),
+        ),
+    ];
+    if any_has_backend {
+        rows.push((
+            "Backend",
+            runs.iter()
+                .map(|d| {
+                    meta_str(d, "backend")
+                        .map(|b| cell(&b))
+                        .unwrap_or_else(|| "-".to_string())
+                })
+                .collect(),
+        ));
+    }
+    rows.extend([
+        (
+            "Decode (t/s)",
+            runs.iter().map(|d| fmt_tps(d.run.tg_tps, None)).collect(),
+        ),
+        (
+            "Prefill (t/s)",
+            runs.iter().map(|d| fmt_tps(d.run.pp_tps, None)).collect(),
+        ),
+        ("TTFT", runs.iter().map(|d| fmt_ms(d.run.ttft_ms)).collect()),
+    ]);
+    if any_has_ttfa {
+        rows.push((
+            "First answer",
+            runs.iter().map(|d| fmt_ms(d.run.ttfa_ms)).collect(),
+        ));
+    }
+    rows.push((
+        "Peak VRAM",
+        runs.iter().map(|d| fmt_gb(d.run.peak_vram_bytes)).collect(),
+    ));
+    if any_has_tok_w {
+        rows.push((
+            "tok/W",
+            runs.iter()
+                .map(|d| match d.run.tok_per_watt {
+                    Some(w) if w.is_finite() => format!("{w:.2}"),
+                    _ => "-".to_string(),
+                })
+                .collect(),
+        ));
+    }
+    if any_has_cache {
+        rows.push((
+            "Cache hit",
+            runs.iter().map(|d| fmt_pct(d.run.cache_hit_pct)).collect(),
+        ));
+    } else if any_has_temp {
+        rows.push((
+            "Peak temp",
+            runs.iter()
+                .map(|d| match d.run.peak_temp_c {
+                    Some(t) => format!("{t}°C"),
+                    None => "-".to_string(),
+                })
+                .collect(),
+        ));
+    }
+    if multi_hw {
+        rows.push((
+            "Hardware",
+            runs.iter()
+                .map(|d| cell_or_dash(&d.run.hardware_label))
+                .collect(),
+        ));
+    }
+    rows.push((
+        "Suite",
+        runs.iter().map(|d| cell_or_dash(&d.run.suite_id)).collect(),
+    ));
+
+    let mut lines = vec!["## Benchmark Comparison".to_string(), String::new()];
+    lines.push(format!("| Metric | {} |", headers.join(" | ")));
+    lines.push(format!(
+        "| --- | {} |",
+        headers
+            .iter()
+            .map(|_| "---")
+            .collect::<Vec<_>>()
+            .join(" | ")
+    ));
+    for (label, cells) in rows {
+        lines.push(format!("| {label} | {} |", cells.join(" | ")));
+    }
+    lines.push(String::new());
+    lines.push(format!("*Compared {} runs with GHNT.*", runs.len()));
+    lines.join("\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -762,5 +1138,116 @@ mod tests {
         assert!(clean.run.session_key.is_empty());
         assert!(!clean.run.notes.contains("192.168.1.50"));
         assert!(!clean.points[0].extras.to_string().contains("internal.lan"));
+    }
+
+    /// Parity fixture shared verbatim with `web/test/bench.test.js`
+    /// (`toComparisonMarkdown builds a comparison table for multiple runs`).
+    #[test]
+    fn reddit_markdown_metadata_line_matches_js_parity() {
+        let mut d = golden_fixture_detail();
+        d.run.extras["metadata"] = json!({
+            "backend": "CUDA",
+            "driver_version": "550.54.14",
+            "kv_quant_v": "q4_0",
+            "tensor_parallel": 2,
+            "pipeline_parallel": 1,
+            "n_batch": 512,
+            "params_total": 35_000_000_000i64,
+            "params_active": 3_000_000_000i64,
+            "model_size_bytes": 20_000_000_000i64,
+            "power_limit_w": 360.0,
+            "sm_clock_mhz": 2640,
+        });
+        let md = to_reddit_markdown(&d);
+        // Shared verbatim with `toRedditMarkdown renders the metadata summary line`
+        // in `web/test/bench.test.js`.
+        let expected = "**Meta:** CUDA, driver 550.54.14, KV fp8/q4_0, TP2, PP1, n_batch 512, 35B (3B active), 18.6 GB, 4.57 bpw, cap 360 W, 2640 MHz";
+        assert!(md.contains(expected), "missing meta line:\n{md}");
+        // Runs without metadata keep byte-identical golden output.
+        let plain = to_reddit_markdown(&golden_fixture_detail());
+        assert!(!plain.contains("**Meta:**"));
+    }
+
+    #[test]
+    fn comparison_markdown_matches_js_parity_fixture() {
+        let mut a = golden_fixture_detail();
+        a.run.id = "a".to_string();
+        a.run.model = "model-a".to_string();
+        a.run.quant = "Q4_K_M".to_string();
+        a.run.engine = "llamacpp".to_string();
+        a.run.engine_version = String::new();
+        a.run.tg_tps = Some(45.2);
+        a.run.pp_tps = Some(1200.0);
+        a.run.ttft_ms = Some(450);
+        a.run.ttfa_ms = None;
+        a.run.peak_vram_bytes = Some(24 * 1024 * 1024 * 1024);
+        a.run.tok_per_watt = Some(0.21);
+        a.run.cache_hit_pct = None;
+        a.run.peak_temp_c = None;
+        a.run.hardware_fingerprint = "fp-a".to_string();
+        a.run.hardware_label = "GPU A".to_string();
+
+        let mut b = golden_fixture_detail();
+        b.run.id = "b".to_string();
+        b.run.model = "model-b".to_string();
+        b.run.quant = "Q8_0".to_string();
+        b.run.engine = "ollama".to_string();
+        b.run.engine_version = String::new();
+        b.run.tg_tps = Some(32.1);
+        b.run.pp_tps = Some(850.0);
+        b.run.ttft_ms = Some(620);
+        b.run.ttfa_ms = None;
+        b.run.peak_vram_bytes = Some(18 * 1024 * 1024 * 1024);
+        b.run.tok_per_watt = Some(0.15);
+        b.run.cache_hit_pct = None;
+        b.run.peak_temp_c = None;
+        b.run.hardware_fingerprint = "fp-b".to_string();
+        b.run.hardware_label = "GPU B".to_string();
+
+        let md = to_comparison_markdown(&[a, b]);
+        let expected = "## Benchmark Comparison\n\
+                        \n\
+                        | Metric | model-a (Q4_K_M) — GPU A | model-b (Q8_0) — GPU B |\n\
+                        | --- | --- | --- |\n\
+                        | Engine | llama.cpp | Ollama |\n\
+                        | Quant | Q4_K_M | Q8_0 |\n\
+                        | KV cache | fp8 | fp8 |\n\
+                        | Decode (t/s) | 45.2 | 32.1 |\n\
+                        | Prefill (t/s) | 1,200 | 850.0 |\n\
+                        | TTFT | 450 ms | 620 ms |\n\
+                        | Peak VRAM | 24.0 GB | 18.0 GB |\n\
+                        | tok/W | 0.21 | 0.15 |\n\
+                        | Hardware | GPU A | GPU B |\n\
+                        | Suite | standard | standard |\n\
+                        \n\
+                        *Compared 2 runs with GHNT.*";
+        assert_eq!(md, expected);
+
+        assert_eq!(to_comparison_markdown(&[]), "");
+        assert_eq!(to_comparison_markdown(&[golden_fixture_detail()]), "");
+    }
+
+    #[test]
+    fn comparison_markdown_sanitizes_table_cells() {
+        let mut a = golden_fixture_detail();
+        a.run.model = "ev|il\nmodel".to_string();
+        a.run.quant = String::new();
+        a.run.ttfa_ms = None;
+        a.run.cache_hit_pct = None;
+        a.run.peak_temp_c = None;
+        let mut b = golden_fixture_detail();
+        b.run.model = "other".to_string();
+        b.run.ttfa_ms = None;
+        b.run.cache_hit_pct = None;
+        b.run.peak_temp_c = None;
+        let md = to_comparison_markdown(&[a, b]);
+        // Pipes and line breaks never reach the table structure.
+        assert!(!md.contains("ev|il"));
+        assert!(md.contains("ev il model"));
+        let table_lines: Vec<&str> = md.lines().filter(|l| l.starts_with('|')).collect();
+        // Two run columns + label = 3 cells per row -> exactly 4 pipe characters.
+        for line in &table_lines {
+            assert_eq!(line.matches('|').count(), 4, "row malformed: {line}");
+        }
     }
 }

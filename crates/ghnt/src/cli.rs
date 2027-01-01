@@ -3,7 +3,9 @@
 use crate::adapters::hardware::HardwareProber;
 use crate::adapters::RuntimeCoordinator;
 use crate::agents::{discover_installed_agents, AgentKind};
-use crate::bench::export::{fmt_gb, fmt_ms, fmt_tps, to_portable_json, to_reddit_markdown};
+use crate::bench::export::{
+    fmt_gb, fmt_ms, fmt_tps, to_comparison_markdown, to_portable_json, to_reddit_markdown,
+};
 use crate::bench::harness::{build_dry_run_plan, run_harness_benchmark, HarnessBenchOptions};
 use crate::bench::import::parse_import_bytes;
 use crate::bench::runner::{BenchCoordinator, BenchPolicy};
@@ -245,7 +247,7 @@ pub enum Commands {
     /// Run, inspect, rank, capture, import, and export standardized model benchmarks (`ghnt bench run|list|best|capture|import|harness|export|delete`)
     Bench {
         #[command(subcommand)]
-        action: BenchCommands,
+        action: Box<BenchCommands>,
     },
     /// Database maintenance commands (`ghnt db compact`, `ghnt db stats`)
     Db {
@@ -411,6 +413,30 @@ pub enum BenchCommands {
         /// Speculative decoding / MTP label
         #[arg(long)]
         speculative: Option<String>,
+        /// Compute backend override (e.g. CUDA, ROCm, Vulkan, Metal, CPU)
+        #[arg(long)]
+        backend: Option<String>,
+        /// Driver/runtime version override
+        #[arg(long)]
+        driver_version: Option<String>,
+        /// KV cache value quantization label (e.g. q4_0 for asymmetric type_k/type_v)
+        #[arg(long)]
+        kv_quant_v: Option<String>,
+        /// Multi-GPU split mode (e.g. layer, tensor)
+        #[arg(long)]
+        split_mode: Option<String>,
+        /// Tensor-parallel degree
+        #[arg(long)]
+        tensor_parallel: Option<i64>,
+        /// Pipeline-parallel degree
+        #[arg(long)]
+        pipeline_parallel: Option<i64>,
+        /// Batch size override (n_batch)
+        #[arg(long)]
+        n_batch: Option<i64>,
+        /// Micro-batch size override (n_ubatch)
+        #[arg(long)]
+        n_ubatch: Option<i64>,
         /// Send `chat_template_kwargs.enable_thinking = false` and record `reasoning_mode=no_think`
         #[arg(long)]
         no_think: bool,
@@ -559,6 +585,16 @@ pub enum BenchCommands {
         /// Output format: `markdown` or `json`
         #[arg(long, default_value = "markdown")]
         format: String,
+        /// Write output to a file instead of stdout
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Compare multiple benchmark runs as a Markdown table (one column per run)
+    Compare {
+        #[command(flatten)]
+        common: CommonDataArgs,
+        /// Benchmark run IDs to compare (at least 2)
+        ids: Vec<String>,
         /// Write output to a file instead of stdout
         #[arg(long)]
         out: Option<PathBuf>,
@@ -930,7 +966,7 @@ pub async fn run(cli: Cli) -> i32 {
                 }
             }
         }
-        Commands::Bench { action } => run_bench_cli(action).await,
+        Commands::Bench { action } => run_bench_cli(*action).await,
         Commands::Db { action } => match action {
             DbCommands::Compact {
                 common,
@@ -1621,6 +1657,14 @@ async fn run_bench_cli(action: BenchCommands) -> i32 {
             flash_attn,
             context_len,
             speculative,
+            backend,
+            driver_version,
+            kv_quant_v,
+            split_mode,
+            tensor_parallel,
+            pipeline_parallel,
+            n_batch,
+            n_ubatch,
             no_think,
             reps,
             max_depth,
@@ -1684,6 +1728,14 @@ async fn run_bench_cli(action: BenchCommands) -> i32 {
                 context_len,
                 engine_version,
                 speculative_mode: speculative,
+                backend,
+                driver_version,
+                kv_quant_v,
+                split_mode,
+                tensor_parallel,
+                pipeline_parallel,
+                n_batch,
+                n_ubatch,
                 reasoning_mode: if no_think {
                     Some("no_think".to_string())
                 } else {
@@ -2204,6 +2256,51 @@ async fn run_bench_cli(action: BenchCommands) -> i32 {
                     1
                 }
             }
+        }
+        BenchCommands::Compare { common, ids, out } => {
+            let cfg = match load_with_overrides(&common) {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    return 2;
+                }
+            };
+            let store = match UsageStore::open(&cfg, false) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    return 1;
+                }
+            };
+            if ids.len() < 2 {
+                eprintln!("error: compare requires at least 2 run IDs");
+                return 1;
+            }
+            let mut details = Vec::with_capacity(ids.len());
+            for id in &ids {
+                match store.get_bench_run(id) {
+                    Ok(Some(detail)) => details.push(detail),
+                    Ok(None) => {
+                        eprintln!("error: benchmark run '{id}' not found");
+                        return 1;
+                    }
+                    Err(e) => {
+                        eprintln!("error: {e}");
+                        return 1;
+                    }
+                }
+            }
+            let rendered = to_comparison_markdown(&details);
+            if let Some(p) = out {
+                if let Err(e) = fs::write(&p, &rendered) {
+                    eprintln!("error: failed writing {}: {e}", p.display());
+                    return 1;
+                }
+                println!("wrote {}", p.display());
+            } else {
+                println!("{rendered}");
+            }
+            0
         }
         BenchCommands::Delete { common, id } => {
             let cfg = match load_with_overrides(&common) {

@@ -11,6 +11,8 @@ pub struct LlamaCppAdapter {
     timeout: Duration,
     probe_slots: bool,
     api_key: Option<String>,
+    /// Engine identity reported on discovered models ("llama.cpp" or "ik_llama.cpp").
+    pub engine: String,
 }
 
 impl LlamaCppAdapter {
@@ -27,7 +29,14 @@ impl LlamaCppAdapter {
             timeout: Duration::from_secs_f64(timeout_s.max(0.1)),
             probe_slots,
             api_key,
+            engine: "llama.cpp".to_string(),
         }
+    }
+
+    /// Preserve a fork's identity (e.g. ik_llama.cpp) instead of reporting llama.cpp.
+    pub fn with_engine(mut self, engine: &str) -> Self {
+        self.engine = engine.to_string();
+        self
     }
 
     pub async fn probe(&self, client: &Client) -> (bool, Vec<ActiveModel>) {
@@ -53,6 +62,22 @@ impl LlamaCppAdapter {
         let mut total_slots = 0i64;
         let mut kv_used = 0i64;
         let mut kv_cap: Option<i64> = None;
+
+        // Probe /props for build info and model ftype (engine version, quant fallback).
+        let mut props_build_info: Option<String> = None;
+        let mut props_model_ftype: Option<String> = None;
+        if let Some(props) =
+            get_json(client, &format!("{}/props", self.url), self.timeout, key).await
+        {
+            props_build_info = props
+                .get("build_info")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+            props_model_ftype = props
+                .get("model_ftype")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+        }
 
         if self.probe_slots {
             if let Some(slots) = get_json(client, &format!("{}/slots", self.url), self.timeout, key)
@@ -103,14 +128,42 @@ impl LlamaCppAdapter {
                 .and_then(|v| v.as_str())
                 .unwrap_or("unknown")
                 .to_string();
-            let ctx = m
-                .get("meta")
+            let meta = m.get("meta");
+            let ctx = meta
                 .and_then(|mt| mt.get("n_ctx_train"))
                 .and_then(|v| v.as_i64())
                 .or(kv_cap);
-            let mut entry = ActiveModel::new(id, self.name.clone(), "llama.cpp");
+            let params_total = meta
+                .and_then(|mt| mt.get("n_params"))
+                .and_then(|v| v.as_i64());
+            let model_size_bytes = meta.and_then(|mt| mt.get("size")).and_then(|v| v.as_i64());
+            let meta_ftype = meta.and_then(|mt| mt.get("ftype")).and_then(|v| {
+                // Upstream may return ftype as a string (e.g. "Q4_K_M") or as
+                // an integer llama_ftype enum. Handle both.
+                v.as_str()
+                    .map(str::to_string)
+                    .or_else(|| v.as_i64().map(ftype_enum_to_string))
+            });
+            let mut entry = ActiveModel::new(id, self.name.clone(), self.engine.clone());
             entry.state = st;
             entry.context = ctx;
+            entry.params_total = params_total;
+            entry.model_size_bytes = model_size_bytes;
+            // Quant fallback: meta.ftype > props.model_ftype
+            if entry.quant.is_empty() {
+                entry.quant = meta_ftype.or(props_model_ftype.clone()).unwrap_or_default();
+            }
+            // Engine version from build_info (e.g. "b1234-abc123" -> "b1234").
+            if entry.version.is_empty() {
+                if let Some(bi) = props_build_info.as_deref() {
+                    entry.version = bi
+                        .split('-')
+                        .next()
+                        .filter(|s| s.starts_with('b'))
+                        .unwrap_or(bi)
+                        .to_string();
+                }
+            }
             entry.active_slots = active_slots;
             entry.total_slots = total_slots;
             entry.live = Some(LivePhase {
@@ -133,6 +186,53 @@ impl LlamaCppAdapter {
         }
         (true, active)
     }
+}
+
+/// Map a `llama_ftype` integer enum value to its quant name string.
+/// Values from ggml-org/llama.cpp `enum llama_ftype` (include/llama.h).
+fn ftype_enum_to_string(n: i64) -> String {
+    match n {
+        0 => "F32",
+        1 => "F16",
+        2 => "Q4_0",
+        3 => "Q4_1",
+        7 => "Q8_0",
+        8 => "Q5_0",
+        9 => "Q5_1",
+        10 => "Q2_K",
+        11 => "Q3_K_S",
+        12 => "Q3_K_M",
+        13 => "Q3_K_L",
+        14 => "Q4_K_S",
+        15 => "Q4_K_M",
+        16 => "Q5_K_S",
+        17 => "Q5_K_M",
+        18 => "Q6_K",
+        19 => "IQ2_XXS",
+        20 => "IQ2_XS",
+        21 => "Q2_K_S",
+        22 => "IQ3_XS",
+        23 => "IQ3_XXS",
+        24 => "IQ1_S",
+        25 => "IQ4_NL",
+        26 => "IQ3_S",
+        27 => "IQ3_M",
+        28 => "IQ2_S",
+        29 => "IQ2_M",
+        30 => "IQ4_XS",
+        31 => "IQ1_M",
+        32 => "BF16",
+        36 => "TQ1_0",
+        37 => "TQ2_0",
+        38 => "MXFP4_MOE",
+        39 => "NVFP4",
+        40 => "Q1_0",
+        41 => "Q2_0",
+        42 => "F8_E4M3",
+        143 => "PTQ1_0",
+        _ => return format!("ftype_{n}"),
+    }
+    .to_string()
 }
 
 async fn get_json(
@@ -212,6 +312,62 @@ mod tests {
         assert!(up);
         assert_eq!(models.len(), 1);
         assert_eq!(models[0].model, "qwen/qwen3-embedding-0.6b");
+
+        srv.abort();
+    }
+
+    #[tokio::test]
+    async fn probe_extracts_meta_params_size_and_props_build_info() {
+        let app = Router::new()
+            .route(
+                "/models",
+                get(|| async move {
+                    Json(json!({
+                        "data": [
+                            {
+                                "id": "test-model",
+                                "status": { "value": "loaded" },
+                                "meta": {
+                                    "n_params": 35000000000i64,
+                                    "size": 19000000000i64,
+                                    "n_ctx_train": 32768,
+                                    "ftype": "Q4_K_M"
+                                }
+                            }
+                        ]
+                    }))
+                }),
+            )
+            .route(
+                "/props",
+                get(|| async move {
+                    Json(json!({
+                        "build_info": "b5555-abc123def",
+                        "model_ftype": "Q4_K_M"
+                    }))
+                }),
+            );
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let srv = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let client = Client::builder().no_proxy().build().unwrap();
+        let url = format!("http://{addr}");
+
+        let adapter = LlamaCppAdapter::new(url, "llama".into(), 1.0, false, None);
+        let (up, models) = adapter.probe(&client).await;
+        assert!(up);
+        assert_eq!(models.len(), 1);
+        let m = &models[0];
+        assert_eq!(m.model, "test-model");
+        assert_eq!(m.params_total, Some(35_000_000_000));
+        assert_eq!(m.model_size_bytes, Some(19_000_000_000));
+        assert_eq!(m.context, Some(32768));
+        assert_eq!(m.quant, "Q4_K_M");
+        assert_eq!(m.version, "b5555");
 
         srv.abort();
     }

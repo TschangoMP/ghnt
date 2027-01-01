@@ -101,6 +101,10 @@ impl HardwareProber {
             }
             snap.gpus = gpus;
             snap.sync_primary_gpu_fields();
+            snap.backend = infer_backend_from_gpus(&snap.gpus);
+            if snap.backend.as_deref() == Some("CUDA") {
+                snap.driver_version = self.probe_nvidia_driver_version();
+            }
         }
 
         if self.use_host {
@@ -122,6 +126,31 @@ impl HardwareProber {
             }
         }
         snap
+    }
+
+    /// Driver version for NVIDIA GPUs, via NVML with an nvidia-smi query fallback.
+    fn probe_nvidia_driver_version(&self) -> Option<String> {
+        if let Some(nvml) = self.nvml.as_ref() {
+            if let Ok(v) = nvml.sys_driver_version() {
+                return Some(v);
+            }
+        }
+        let output = Command::new("nvidia-smi")
+            .args([
+                "--query-gpu=driver_version",
+                "--format=csv,noheader,nounits",
+            ])
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .next()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("N/A"))
+            .map(str::to_string)
     }
 
     fn probe_gpus_nvml(&self) -> Option<Vec<GpuTelemetry>> {
@@ -177,6 +206,26 @@ impl HardwareProber {
             });
         }
         Some(out)
+    }
+}
+
+/// Infer the compute backend from the probed GPU vendor names (CUDA / ROCm / Metal).
+/// Returns `None` for unknown vendors rather than guessing (e.g. Intel oneAPI vs Vulkan).
+pub fn infer_backend_from_gpus(gpus: &[GpuTelemetry]) -> Option<String> {
+    let name = gpus.first()?.name.to_ascii_lowercase();
+    if name.contains("nvidia")
+        || name.contains("geforce")
+        || name.contains("quadro")
+        || name.contains("rtx")
+        || name.contains("tesla")
+    {
+        Some("CUDA".to_string())
+    } else if name.contains("amd") || name.contains("radeon") || name.contains("instinct") {
+        Some("ROCm".to_string())
+    } else if name.contains("apple") {
+        Some("Metal".to_string())
+    } else {
+        None
     }
 }
 
@@ -395,5 +444,74 @@ NVIDIA GeForce RTX 4090, 12, 38, 42.1, 450.0, 1200, 2048, 24564
         assert_eq!(gpus[0].power, Some(245.6));
         assert_eq!(gpus[0].power_limit, Some(355.0));
         assert_eq!(gpus[0].vram_total, Some(25_769_803_776));
+    }
+
+    #[test]
+    fn infers_backend_from_gpu_names() {
+        let nvidia = vec![GpuTelemetry {
+            index: 0,
+            name: "NVIDIA GeForce RTX 4090".to_string(),
+            util: None,
+            temp: None,
+            power: None,
+            power_limit: None,
+            sm_clock: None,
+            vram_used: None,
+            vram_total: None,
+            vram_parts: None,
+            pcie_rx_mb: None,
+            pcie_tx_mb: None,
+        }];
+        assert_eq!(infer_backend_from_gpus(&nvidia).as_deref(), Some("CUDA"));
+
+        let amd = vec![GpuTelemetry {
+            index: 0,
+            name: "AMD Radeon RX 7900 XTX".to_string(),
+            util: None,
+            temp: None,
+            power: None,
+            power_limit: None,
+            sm_clock: None,
+            vram_used: None,
+            vram_total: None,
+            vram_parts: None,
+            pcie_rx_mb: None,
+            pcie_tx_mb: None,
+        }];
+        assert_eq!(infer_backend_from_gpus(&amd).as_deref(), Some("ROCm"));
+
+        let apple = vec![GpuTelemetry {
+            index: 0,
+            name: "Apple M2 Max".to_string(),
+            util: None,
+            temp: None,
+            power: None,
+            power_limit: None,
+            sm_clock: None,
+            vram_used: None,
+            vram_total: None,
+            vram_parts: None,
+            pcie_rx_mb: None,
+            pcie_tx_mb: None,
+        }];
+        assert_eq!(infer_backend_from_gpus(&apple).as_deref(), Some("Metal"));
+
+        let unknown = vec![GpuTelemetry {
+            index: 0,
+            name: "Intel Arc A770".to_string(),
+            util: None,
+            temp: None,
+            power: None,
+            power_limit: None,
+            sm_clock: None,
+            vram_used: None,
+            vram_total: None,
+            vram_parts: None,
+            pcie_rx_mb: None,
+            pcie_tx_mb: None,
+        }];
+        assert_eq!(infer_backend_from_gpus(&unknown), None);
+
+        assert_eq!(infer_backend_from_gpus(&[]), None);
     }
 }

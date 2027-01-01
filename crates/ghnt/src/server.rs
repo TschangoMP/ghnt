@@ -2071,7 +2071,7 @@ mod tests {
         let j_suites: serde_json::Value =
             serde_json::from_slice(&r_suites.into_body().collect().await.unwrap().to_bytes())
                 .unwrap();
-        assert_eq!(j_suites["suites"].as_array().unwrap().len(), 4);
+        assert_eq!(j_suites["suites"].as_array().unwrap().len(), 5);
         assert_eq!(j_suites["capabilities"]["can_run"], true);
 
         // GET /api/bench/compare?ids=demo-bench-01,demo-bench-02

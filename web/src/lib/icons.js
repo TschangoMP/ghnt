@@ -48,9 +48,14 @@ export function inferEngineFamily(name) {
   if (s.includes('ollama')) return 'ollama';
   if (s.includes('vllm')) return 'vllm';
   if (s.includes('sglang')) return 'sglang';
+  // ik_llama must be checked before plain "llama" so the fork keeps its identity.
+  if (s.includes('ik_llama') || s.includes('ik-llama')) return 'ik_llama';
   if (s.includes('llama')) return 'llamacpp';
   if (s.includes('lmstudio') || s.includes('lm-studio')) return 'lmstudio';
   if (s.includes('mlx')) return 'mlx';
+  if (s.includes('kobold')) return 'koboldcpp';
+  if (s.includes('tabby') || s.includes('exllama')) return 'tabbyapi';
+  if (s.includes('ktransformer')) return 'ktransformers';
   if (s.includes('openrouter') || s.includes('cloud')) return 'cloud';
   return 'generic';
 }
@@ -89,6 +94,10 @@ export const FAMILY_ACCENTS = {
   llamacpp: '#60a5fa',
   lmstudio: '#818cf8',
   mlx: '#34d399',
+  ik_llama: '#7dd3fc',
+  koboldcpp: '#fb923c',
+  tabbyapi: '#f0abfc',
+  ktransformers: '#a3e635',
   cloud: '#f472b6',
   generic: '#64748b',
 };

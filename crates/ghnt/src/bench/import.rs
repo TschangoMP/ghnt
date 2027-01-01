@@ -427,7 +427,12 @@ fn parse_llama_bench_array(arr: &[Value]) -> Result<Vec<BenchRunDetail>, ImportE
         ));
     }
 
-    type GroupKey = (String, String, String, Option<bool>, String, String);
+    // The group key also covers batching/offload/footprint config so entries that
+    // differ only in those fields are not merged into one run (issue #2).
+    type GroupKey = (
+        (String, String, String, String, Option<bool>, String, String),
+        String,
+    );
     let mut groups: BTreeMap<GroupKey, Vec<&Map<String, Value>>> = BTreeMap::new();
 
     for (idx, item) in arr.iter().enumerate() {
@@ -445,6 +450,7 @@ fn parse_llama_bench_array(arr: &[Value]) -> Result<Vec<BenchRunDetail>, ImportE
         }
         let quant = extract_quant_from_name(&raw_file, &raw_type);
         let kv_quant = sanitize_short_text(&str_field(obj, "type_k").unwrap_or_default(), 24);
+        let kv_quant_v = sanitize_short_text(&str_field(obj, "type_v").unwrap_or_default(), 24);
         let flash_attn = obj
             .get("flash_attn")
             .and_then(|v| v.as_bool().or_else(|| v.as_i64().map(|n| n != 0)));
@@ -458,8 +464,28 @@ fn parse_llama_bench_array(arr: &[Value]) -> Result<Vec<BenchRunDetail>, ImportE
             .or_else(|| str_field(obj, "build_commit").map(|c| c.chars().take(8).collect()))
             .unwrap_or_default();
 
+        let config_extra = [
+            int_field(obj, "n_batch"),
+            int_field(obj, "n_ubatch"),
+            int_field(obj, "n_gpu_layers"),
+            int_field(obj, "model_n_params"),
+            int_field(obj, "model_size"),
+        ]
+        .iter()
+        .map(|v| v.map(|n| n.to_string()).unwrap_or_default())
+        .chain(std::iter::once(
+            str_field(obj, "split_mode").unwrap_or_default(),
+        ))
+        .collect::<Vec<_>>()
+        .join("|");
+
         groups
-            .entry((model, quant, kv_quant, flash_attn, gpu_info, build))
+            .entry((
+                (
+                    model, quant, kv_quant, kv_quant_v, flash_attn, gpu_info, build,
+                ),
+                config_extra,
+            ))
             .or_default()
             .push(obj);
     }
@@ -473,7 +499,9 @@ fn parse_llama_bench_array(arr: &[Value]) -> Result<Vec<BenchRunDetail>, ImportE
     let now_ts = Utc::now().timestamp();
     let mut out = Vec::with_capacity(groups.len());
 
-    for ((model, quant, kv_quant, flash_attn, gpu_info, build), entries) in groups {
+    for (((model, quant, kv_quant, kv_quant_v, flash_attn, gpu_info, build), _config), entries) in
+        groups
+    {
         let first = entries[0];
         let cpu_model = sanitize_short_text(&str_field(first, "cpu_info").unwrap_or_default(), 120);
         let backends = sanitize_short_text(&str_field(first, "backends").unwrap_or_default(), 48);
@@ -700,11 +728,42 @@ fn parse_llama_bench_array(arr: &[Value]) -> Result<Vec<BenchRunDetail>, ImportE
         let pp_tps = mean_opt(points.iter().filter_map(|p| p.pp_tps));
         let tg_tps = mean_opt(points.iter().filter_map(|p| p.tg_tps));
         let ttft_ms = mean_i64_opt(points.iter().filter_map(|p| p.ttft_ms));
-        let notes = if backends.is_empty() {
-            "Imported from llama-bench".to_string()
-        } else {
-            format!("Imported from llama-bench ({backends})")
-        };
+        let notes = "Imported from llama-bench".to_string();
+        // Structured metadata (issue #2): compute backend + asymmetric KV value type.
+        // `backends` is no longer stuffed into free-text `notes`.
+        let mut lb_meta = serde_json::Map::new();
+        if !backends.is_empty() {
+            lb_meta.insert("backend".to_string(), json!(backends));
+        }
+        if !kv_quant_v.is_empty() {
+            lb_meta.insert("kv_quant_v".to_string(), json!(kv_quant_v));
+        }
+        // Batching / offload / footprint config from llama-bench (issue #2).
+        if let Some(v) = int_field(first, "n_batch") {
+            lb_meta.insert("n_batch".to_string(), json!(v));
+        }
+        if let Some(v) = int_field(first, "n_ubatch") {
+            lb_meta.insert("n_ubatch".to_string(), json!(v));
+        }
+        if let Some(v) = int_field(first, "n_gpu_layers") {
+            lb_meta.insert("n_gpu_layers".to_string(), json!(v));
+        }
+        if let Some(split) = str_field(first, "split_mode").filter(|s| !s.is_empty()) {
+            lb_meta.insert(
+                "split_mode".to_string(),
+                json!(sanitize_short_text(&split, 24)),
+            );
+        }
+        if let Some(v) = int_field(first, "model_n_params") {
+            lb_meta.insert("params_total".to_string(), json!(v));
+        }
+        if let Some(v) = int_field(first, "model_size") {
+            lb_meta.insert("model_size_bytes".to_string(), json!(v));
+        }
+        let mut lb_extras = json!({ "imported_format": "llama_bench_json" });
+        if !lb_meta.is_empty() {
+            lb_extras["metadata"] = Value::Object(lb_meta);
+        }
 
         let mut detail = BenchRunDetail {
             run: BenchRun {
@@ -749,7 +808,7 @@ fn parse_llama_bench_array(arr: &[Value]) -> Result<Vec<BenchRunDetail>, ImportE
                 duration_ms: None,
                 notes,
                 tags: vec!["llama-bench".to_string()],
-                extras: json!({ "imported_format": "llama_bench_json" }),
+                extras: lb_extras,
             },
             points,
         };
@@ -807,6 +866,15 @@ fn extract_quant_from_name(raw_file: &str, raw_type: &str) -> String {
 
 fn str_field(obj: &Map<String, Value>, key: &str) -> Option<String> {
     obj.get(key).and_then(|v| v.as_str()).map(|s| s.to_string())
+}
+
+/// Integer field accessor tolerant of both JSON numbers and numeric strings
+/// (llama-bench emits ints, but imported files in the wild vary).
+fn int_field(obj: &Map<String, Value>, key: &str) -> Option<i64> {
+    obj.get(key).and_then(|v| {
+        v.as_i64()
+            .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+    })
 }
 
 fn opt_f64(val: Option<&Value>, min: f64, max: f64) -> Result<Option<f64>, String> {
@@ -940,7 +1008,10 @@ fn sanitize_extras_map(map: &Map<String, Value>, depth: usize) -> Map<String, Va
         let low = k.to_ascii_lowercase();
         if low.contains("url")
             || low.contains("host")
-            || low.contains("ip")
+            || low == "ip"
+            || low.ends_with("_ip")
+            || low.contains("ip_address")
+            || low.contains("ip_addr")
             || low.contains("path")
             || low.contains("dir")
             || low.contains("key")
@@ -1045,7 +1116,12 @@ mod tests {
                 "target_url": "http://10.0.0.5:8080",
                 "hostname": "secret-host",
                 "db_path": "/home/alice/ghnt.db",
-                "prompt": "never store prompts"
+                "prompt": "never store prompts",
+                "metadata": {
+                    "backend": "CUDA",
+                    "pipeline_parallel": 2,
+                    "ip_address": "10.1.2.3"
+                }
             },
             "points": [
                 {
@@ -1079,6 +1155,11 @@ mod tests {
         assert!(!exported.contains("never store prompts"));
         assert!(r.run.notes.contains("cleanly"));
         assert_eq!(r.run.extras["reasoning_mode"], "no_think");
+        // `pipeline_parallel` must survive sanitization (regression: the old
+        // substring "ip" filter silently dropped it); real IP keys are still stripped.
+        assert_eq!(r.run.extras["metadata"]["pipeline_parallel"], 2);
+        assert_eq!(r.run.extras["metadata"]["backend"], "CUDA");
+        assert!(r.run.extras["metadata"].get("ip_address").is_none());
     }
 
     #[test]
@@ -1093,7 +1174,14 @@ mod tests {
                 "model_filename": "/home/alice/models/Qwen3-32B-Q4_K_M.gguf",
                 "model_type": "qwen3 32B Q4_K_M",
                 "type_k": "q8_0",
+                "type_v": "q4_0",
                 "flash_attn": 1,
+                "n_batch": 2048,
+                "n_ubatch": 512,
+                "n_gpu_layers": 99,
+                "split_mode": "layer",
+                "model_n_params": 32000000000_i64,
+                "model_size": 20000000000_i64,
                 "n_prompt": 512,
                 "n_gen": 0,
                 "avg_ts": 1950.4,
@@ -1109,7 +1197,14 @@ mod tests {
                 "model_filename": "/home/alice/models/Qwen3-32B-Q4_K_M.gguf",
                 "model_type": "qwen3 32B Q4_K_M",
                 "type_k": "q8_0",
+                "type_v": "q4_0",
                 "flash_attn": 1,
+                "n_batch": 2048,
+                "n_ubatch": 512,
+                "n_gpu_layers": 99,
+                "split_mode": "layer",
+                "model_n_params": 32000000000_i64,
+                "model_size": 20000000000_i64,
                 "n_prompt": 0,
                 "n_gen": 128,
                 "avg_ts": 74.6,
@@ -1135,5 +1230,45 @@ mod tests {
         assert_eq!(d.points[0].label, "pp512/tg128");
         assert!((d.run.pp_tps.unwrap() - 1950.4).abs() < 0.01);
         assert!((d.run.tg_tps.unwrap() - 74.6).abs() < 0.01);
+        let meta = &d.run.extras["metadata"];
+        assert_eq!(meta["backend"], json!("CUDA"));
+        assert_eq!(meta["kv_quant_v"], json!("q4_0"));
+        assert_eq!(meta["n_batch"], json!(2048));
+        assert_eq!(meta["n_ubatch"], json!(512));
+        assert_eq!(meta["n_gpu_layers"], json!(99));
+        assert_eq!(meta["split_mode"], json!("layer"));
+        assert_eq!(meta["params_total"], json!(32_000_000_000i64));
+        assert_eq!(meta["model_size_bytes"], json!(20_000_000_000i64));
+    }
+
+    #[test]
+    fn llama_bench_groups_distinct_batch_configs_separately() {
+        let entry = |n_batch: i64| {
+            json!({
+                "build_number": 5120,
+                "model_filename": "Qwen3-32B-Q4_K_M.gguf",
+                "model_type": "qwen3 32B Q4_K_M",
+                "type_k": "q8_0",
+                "n_batch": n_batch,
+                "n_prompt": 0,
+                "n_gen": 128,
+                "avg_ts": 74.6
+            })
+        };
+        let parsed = parse_import_bytes(
+            json!([entry(2048), entry(2048), entry(4096)])
+                .to_string()
+                .as_bytes(),
+        )
+        .expect("llama-bench ok");
+        // Two distinct n_batch configs -> two runs, not one merged group.
+        assert_eq!(parsed.runs.len(), 2);
+        let batches: Vec<i64> = parsed
+            .runs
+            .iter()
+            .map(|r| r.run.extras["metadata"]["n_batch"].as_i64().unwrap())
+            .collect();
+        assert!(batches.contains(&2048));
+        assert!(batches.contains(&4096));
     }
 }

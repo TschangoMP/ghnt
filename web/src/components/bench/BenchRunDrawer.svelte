@@ -102,15 +102,62 @@
     points.some(({ p }) => p.cold_vs_warm !== 'cold' || (p.cache_hit_pct != null && p.cache_hit_pct > 0.05))
   );
   const agentCacheMeta = $derived(detail?.extras?.agent_cache || null);
+  const showConcurrencyCol = $derived(points.some(({ p }) => p.extras?.concurrency != null));
+
+  // Issue #2: render persisted run metadata (backend, driver, asymmetric KV,
+  // offload/VRAM parts, power envelope, model footprint) from extras.metadata.
+  const metadataRows = $derived.by(() => {
+    const m = detail?.extras?.metadata;
+    if (!m || typeof m !== 'object') return [];
+    const rows = [];
+    const push = (label, value) => {
+      if (value != null && value !== '') rows.push({ label, value: String(value) });
+    };
+    const fmtParams = (n) =>
+      n >= 1e9 ? `${+(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : String(n);
+    push('Backend', m.backend);
+    push('Driver', m.driver_version);
+    push('KV type V', m.kv_quant_v);
+    push('Split mode', m.split_mode);
+    push('Tensor parallel', m.tensor_parallel != null ? `TP${m.tensor_parallel}` : null);
+    push('Pipeline parallel', m.pipeline_parallel != null ? `PP${m.pipeline_parallel}` : null);
+    push('n_batch', m.n_batch);
+    push('n_ubatch', m.n_ubatch);
+    push('GPU layers', m.n_gpu_layers);
+    if (m.expert_slots != null || m.expert_total != null) {
+      push('Expert slots', `${m.expert_slots ?? '—'} / ${m.expert_total ?? '—'}`);
+    }
+    push('CPU experts (MiB)', m.ram_experts_mib);
+    if (m.params_total != null) {
+      push(
+        'Params',
+        m.params_active != null
+          ? `${fmtParams(m.params_total)} (${fmtParams(m.params_active)} active)`
+          : fmtParams(m.params_total)
+      );
+    }
+    push('Model size', m.model_size_bytes != null ? fmtGb(m.model_size_bytes) : null);
+    if (m.vram_parts) {
+      // vram_parts values are stored in bytes; convert to MiB for display.
+      const toMib = (n) => Math.round((Number(n) || 0) / 1048576);
+      push(
+        'VRAM parts (MiB)',
+        `experts ${toMib(m.vram_parts.experts)} / KV ${toMib(m.vram_parts.kv)} / other ${toMib(m.vram_parts.other)}`
+      );
+    }
+    push('Power cap', m.power_limit_w != null ? `${m.power_limit_w} W` : null);
+    push('SM clock', m.sm_clock_mhz != null ? `${m.sm_clock_mhz} MHz` : null);
+    if (m.pcie_rx_mb != null || m.pcie_tx_mb != null) {
+      push('PCIe RX/TX', `${m.pcie_rx_mb ?? '—'} / ${m.pcie_tx_mb ?? '—'} MB/s`);
+    }
+    return rows;
+  });
 
   const depthChart = $derived.by(() => {
     const cold = (detail?.points || [])
       .filter((p) => p.cold_vs_warm === 'cold' && p.target_depth > 0)
       .sort((a, b) => a.target_depth - b.target_depth);
     const uniq = new Set(cold.map((p) => p.target_depth));
-    if (uniq.size < 2) return null;
-    const xs = cold.map((p) => Math.log2(p.target_depth));
-    const ys = cold.map((p) => p[chartMetric] ?? null);
     const color =
       chartMetric === 'pp_tps'
         ? 'var(--phase-read)'
@@ -119,9 +166,35 @@
           : 'var(--phase-gen)';
     const label =
       chartMetric === 'pp_tps' ? 'Prefill' : chartMetric === 'ttft_ms' ? 'TTFT' : 'Decode';
+    if (uniq.size >= 2) {
+      const xs = cold.map((p) => Math.log2(p.target_depth));
+      const ys = cold.map((p) => p[chartMetric] ?? null);
+      return {
+        data: [xs, ys],
+        series: [{ label, color, width: 2 }],
+        xKind: 'depth',
+      };
+    }
+    // Concurrency sweep: all points share one depth, so chart aggregate metrics
+    // against the concurrency level instead (c=1 baseline uses point-level values).
+    const conc = (detail?.points || [])
+      .filter((p) => p.cold_vs_warm === 'cold')
+      .map((p) => ({
+        c: p.extras?.concurrency ?? (detail.suite_id === 'concurrency' ? 1 : null),
+        aggTg: p.extras?.aggregate_tg_tps ?? p.tg_tps,
+        aggPp: p.extras?.aggregate_pp_tps ?? p.pp_tps,
+        ttftLoad: p.extras?.ttft_under_load_ms ?? p.ttft_ms,
+      }))
+      .filter((p) => p.c != null)
+      .sort((a, b) => a.c - b.c);
+    if (conc.length < 2) return null;
+    const ys = conc.map((p) =>
+      chartMetric === 'tg_tps' ? p.aggTg : chartMetric === 'pp_tps' ? p.aggPp : p.ttftLoad
+    );
     return {
-      data: [xs, ys],
-      series: [{ label, color, width: 2 }],
+      data: [conc.map((p) => p.c), ys],
+      series: [{ label: `${label} (aggregate)`, color, width: 2 }],
+      xKind: 'concurrency',
     };
   });
 
@@ -391,10 +464,23 @@
         </div>
       {/if}
 
+      {#if metadataRows.length > 0}
+        <div class="kv-grid">
+          {#each metadataRows as row (row.label)}
+            <div class="kv-item">
+              <span class="kv-k">{row.label}</span>
+              <span class="kv-v num">{row.value}</span>
+            </div>
+          {/each}
+        </div>
+      {/if}
+
       {#if depthChart}
         <section style="display:flex;flex-direction:column;gap:8px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-            <strong style="font-size:13px;">Scaling by context depth (log₂)</strong>
+            <strong style="font-size:13px;">
+              {depthChart.xKind === 'depth' ? 'Scaling by context depth (log₂)' : 'Aggregate throughput vs concurrency'}
+            </strong>
             <div class="seg seg-sm" role="group" aria-label="Depth curve metric">
               <button type="button" aria-pressed={chartMetric === 'tg_tps'} onclick={() => { chartMetric = 'tg_tps'; }}>
                 Decode
@@ -412,16 +498,18 @@
             series={depthChart.series}
             height={170}
             isTime={false}
-            log2X={true}
+            log2X={depthChart.xKind === 'depth'}
             tightY={chartMetric === 'tg_tps'}
             showPointLabels={true}
             showLegend={false}
-            xLabel="Context depth"
-            xFormat={fmtLog2Depth}
+            xLabel={depthChart.xKind === 'depth' ? 'Context depth' : 'Concurrency'}
+            xFormat={depthChart.xKind === 'depth' ? fmtLog2Depth : (v) => `c=${v}`}
             yFormat={fmtChartY}
             pointLabelFormat={(v) => (chartMetric === 'ttft_ms' ? fmtMs(v) : fmtTps(v))}
             themeKey={store.theme}
-            ariaLabel="Throughput or TTFT across context depth (log2)"
+            ariaLabel={depthChart.xKind === 'depth'
+              ? 'Throughput or TTFT across context depth (log2)'
+              : 'Aggregate throughput or TTFT under load across concurrency levels'}
           />
         </section>
       {/if}
@@ -437,6 +525,10 @@
                   <th scope="col">Depth</th>
                   <th scope="col" class="r">Prefill</th>
                   <th scope="col" class="r">Decode</th>
+                  {#if showConcurrencyCol}
+                    <th scope="col" class="r">Agg t/s</th>
+                    <th scope="col" class="r">Stream t/s</th>
+                  {/if}
                   <th scope="col" class="r">TTFT</th>
                   {#if showTtfaCol}
                     <th scope="col" class="r">First ans</th>
@@ -455,6 +547,10 @@
                     </td>
                     <td class="r num txt-read">{fmtTps(p.pp_tps, p.pp_stddev)}</td>
                     <td class="r num txt-gen" style="font-weight:600;">{fmtTps(p.tg_tps, p.tg_stddev)}</td>
+                    {#if showConcurrencyCol}
+                      <td class="r num">{p.extras?.aggregate_tg_tps != null ? fmtTps(p.extras.aggregate_tg_tps) : '—'}</td>
+                      <td class="r num">{p.extras?.per_stream_tg_tps != null ? fmtTps(p.extras.per_stream_tg_tps) : '—'}</td>
+                    {/if}
                     <td class="r num">{fmtMs(p.ttft_ms)}</td>
                     {#if showTtfaCol}
                       <td class={['r', 'num', { 'txt-warn': trunc }]}>{fmtTtfa(p.ttfa_ms, trunc)}</td>

@@ -96,6 +96,10 @@ pub struct HardwareSnapshot {
     pub cpu: Option<f64>,
     pub ram_used: Option<i64>,
     pub ram_total: Option<i64>,
+    /// Compute backend inferred from the probe source (CUDA / ROCm / Metal).
+    pub backend: Option<String>,
+    /// Graphics driver version reported by NVML / nvidia-smi.
+    pub driver_version: Option<String>,
     #[serde(default)]
     pub gpus: Vec<GpuTelemetry>,
 }
@@ -108,6 +112,8 @@ impl HardwareSnapshot {
             || self.vram_used.is_some()
             || self.cpu.is_some()
             || self.ram_used.is_some()
+            || self.backend.is_some()
+            || self.driver_version.is_some()
             || !self.gpus.is_empty()
     }
 
@@ -152,6 +158,12 @@ impl HardwareSnapshot {
         self.cpu = self.cpu.or(fb.cpu);
         self.ram_used = self.ram_used.or(fb.ram_used);
         self.ram_total = self.ram_total.or(fb.ram_total);
+        if self.backend.is_none() {
+            self.backend = fb.backend.clone();
+        }
+        if self.driver_version.is_none() {
+            self.driver_version = fb.driver_version.clone();
+        }
         if self.gpus.is_empty() && !fb.gpus.is_empty() {
             self.gpus = fb.gpus.clone();
         } else if !fb.gpus.is_empty() {
@@ -245,6 +257,9 @@ pub struct ActiveModel {
     pub expert_slots: Option<i64>,
     pub expert_total: Option<i64>,
     pub ram_experts_mib: Option<i64>,
+    pub params_total: Option<i64>,
+    pub params_active: Option<i64>,
+    pub model_size_bytes: Option<i64>,
     pub active_slots: i64,
     pub total_slots: i64,
     pub queue_depth: i64,
@@ -283,6 +298,9 @@ impl ActiveModel {
             expert_slots: None,
             expert_total: None,
             ram_experts_mib: None,
+            params_total: None,
+            params_active: None,
+            model_size_bytes: None,
             active_slots: 0,
             total_slots: 0,
             queue_depth: 0,

@@ -22,6 +22,7 @@ pub const SUITE_AGENT_CACHE_ID: &str = "agent-cache";
 pub const SUITE_HARNESS_SESSION_ID: &str = "harness-session";
 pub const SUITE_HARNESS_CLI_ID: &str = "harness-cli";
 pub const SUITE_LLAMA_BENCH_ID: &str = "llama-bench";
+pub const SUITE_CONCURRENCY_ID: &str = "concurrency";
 pub const MAX_REPS: u32 = 10;
 pub const MAX_DEPTH: usize = 262_144;
 pub const MAX_IMPORT_BYTES: usize = 2 * 1024 * 1024;
@@ -33,6 +34,8 @@ pub struct BenchPointSpec {
     pub gen_tokens: usize,
     pub cold_vs_warm: &'static str,
     pub reps: u32,
+    /// Number of concurrent streams to run for this point (default 1).
+    pub concurrency: u32,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -55,6 +58,7 @@ const QUICK_POINTS: &[BenchPointSpec] = &[
         gen_tokens: 128,
         cold_vs_warm: "cold",
         reps: 2,
+        concurrency: 1,
     },
     BenchPointSpec {
         label: "pp2048",
@@ -62,6 +66,7 @@ const QUICK_POINTS: &[BenchPointSpec] = &[
         gen_tokens: 128,
         cold_vs_warm: "cold",
         reps: 2,
+        concurrency: 1,
     },
 ];
 
@@ -72,6 +77,7 @@ const STANDARD_POINTS: &[BenchPointSpec] = &[
         gen_tokens: 256,
         cold_vs_warm: "cold",
         reps: 3,
+        concurrency: 1,
     },
     BenchPointSpec {
         label: "pp2048",
@@ -79,6 +85,7 @@ const STANDARD_POINTS: &[BenchPointSpec] = &[
         gen_tokens: 256,
         cold_vs_warm: "cold",
         reps: 3,
+        concurrency: 1,
     },
     BenchPointSpec {
         label: "pp8192",
@@ -86,6 +93,7 @@ const STANDARD_POINTS: &[BenchPointSpec] = &[
         gen_tokens: 256,
         cold_vs_warm: "cold",
         reps: 3,
+        concurrency: 1,
     },
     BenchPointSpec {
         label: "pp8192 (warm)",
@@ -93,6 +101,7 @@ const STANDARD_POINTS: &[BenchPointSpec] = &[
         gen_tokens: 256,
         cold_vs_warm: "warm",
         reps: 1,
+        concurrency: 1,
     },
 ];
 
@@ -103,6 +112,7 @@ const CONTEXT_SWEEP_POINTS: &[BenchPointSpec] = &[
         gen_tokens: 128,
         cold_vs_warm: "cold",
         reps: 2,
+        concurrency: 1,
     },
     BenchPointSpec {
         label: "pp4096",
@@ -110,6 +120,7 @@ const CONTEXT_SWEEP_POINTS: &[BenchPointSpec] = &[
         gen_tokens: 128,
         cold_vs_warm: "cold",
         reps: 2,
+        concurrency: 1,
     },
     BenchPointSpec {
         label: "pp8192",
@@ -117,6 +128,7 @@ const CONTEXT_SWEEP_POINTS: &[BenchPointSpec] = &[
         gen_tokens: 128,
         cold_vs_warm: "cold",
         reps: 2,
+        concurrency: 1,
     },
     BenchPointSpec {
         label: "pp16384",
@@ -124,6 +136,7 @@ const CONTEXT_SWEEP_POINTS: &[BenchPointSpec] = &[
         gen_tokens: 128,
         cold_vs_warm: "cold",
         reps: 1,
+        concurrency: 1,
     },
     BenchPointSpec {
         label: "pp32768",
@@ -131,6 +144,7 @@ const CONTEXT_SWEEP_POINTS: &[BenchPointSpec] = &[
         gen_tokens: 128,
         cold_vs_warm: "cold",
         reps: 1,
+        concurrency: 1,
     },
     BenchPointSpec {
         label: "pp65536",
@@ -138,6 +152,7 @@ const CONTEXT_SWEEP_POINTS: &[BenchPointSpec] = &[
         gen_tokens: 128,
         cold_vs_warm: "cold",
         reps: 1,
+        concurrency: 1,
     },
     BenchPointSpec {
         label: "pp131072",
@@ -145,6 +160,7 @@ const CONTEXT_SWEEP_POINTS: &[BenchPointSpec] = &[
         gen_tokens: 128,
         cold_vs_warm: "cold",
         reps: 1,
+        concurrency: 1,
     },
 ];
 
@@ -155,6 +171,7 @@ const AGENT_CACHE_POINTS: &[BenchPointSpec] = &[
         gen_tokens: 192,
         cold_vs_warm: "cold",
         reps: 1,
+        concurrency: 1,
     },
     BenchPointSpec {
         label: "warm (turn 2)",
@@ -162,6 +179,7 @@ const AGENT_CACHE_POINTS: &[BenchPointSpec] = &[
         gen_tokens: 192,
         cold_vs_warm: "warm",
         reps: 1,
+        concurrency: 1,
     },
     BenchPointSpec {
         label: "parked (turn 3)",
@@ -169,6 +187,42 @@ const AGENT_CACHE_POINTS: &[BenchPointSpec] = &[
         gen_tokens: 192,
         cold_vs_warm: "parked",
         reps: 1,
+        concurrency: 1,
+    },
+];
+
+const CONCURRENCY_POINTS: &[BenchPointSpec] = &[
+    BenchPointSpec {
+        label: "c=1",
+        target_depth: 2048,
+        gen_tokens: 128,
+        cold_vs_warm: "cold",
+        reps: 1,
+        concurrency: 1,
+    },
+    BenchPointSpec {
+        label: "c=2",
+        target_depth: 2048,
+        gen_tokens: 128,
+        cold_vs_warm: "cold",
+        reps: 1,
+        concurrency: 2,
+    },
+    BenchPointSpec {
+        label: "c=4",
+        target_depth: 2048,
+        gen_tokens: 128,
+        cold_vs_warm: "cold",
+        reps: 1,
+        concurrency: 4,
+    },
+    BenchPointSpec {
+        label: "c=8",
+        target_depth: 2048,
+        gen_tokens: 128,
+        cold_vs_warm: "cold",
+        reps: 1,
+        concurrency: 8,
     },
 ];
 
@@ -220,6 +274,18 @@ pub const BUILTIN_SUITES: &[BenchSuiteDef] = &[
         warmup_gen_tokens: 24,
         points: AGENT_CACHE_POINTS,
     },
+    BenchSuiteDef {
+        id: SUITE_CONCURRENCY_ID,
+        name: "Concurrency",
+        description:
+            "Multi-stream throughput scaling at c=1, 2, 4, 8 concurrent requests. Reports aggregate tok/s, per-stream tok/s, and TTFT under load.",
+        version: 1,
+        est_duration_s: 180,
+        locked_harness: "none",
+        warmup_prompt_tokens: 128,
+        warmup_gen_tokens: 24,
+        points: CONCURRENCY_POINTS,
+    },
 ];
 
 pub fn find_suite(id: &str) -> Option<&'static BenchSuiteDef> {
@@ -233,6 +299,7 @@ pub struct BenchPointInfo {
     pub gen_tokens: usize,
     pub cold_vs_warm: String,
     pub reps: u32,
+    pub concurrency: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -265,6 +332,7 @@ pub fn builtin_suite_infos() -> Vec<BenchSuiteInfo> {
                     gen_tokens: p.gen_tokens,
                     cold_vs_warm: p.cold_vs_warm.to_string(),
                     reps: p.reps,
+                    concurrency: p.concurrency,
                 })
                 .collect(),
         })
@@ -372,6 +440,14 @@ pub struct BenchRunRequest {
     pub engine_version: Option<String>,
     pub speculative_mode: Option<String>,
     pub reasoning_mode: Option<String>,
+    pub backend: Option<String>,
+    pub driver_version: Option<String>,
+    pub kv_quant_v: Option<String>,
+    pub split_mode: Option<String>,
+    pub tensor_parallel: Option<i64>,
+    pub pipeline_parallel: Option<i64>,
+    pub n_batch: Option<i64>,
+    pub n_ubatch: Option<i64>,
     pub reps_override: Option<u32>,
     pub max_depth_override: Option<usize>,
     pub notes: Option<String>,

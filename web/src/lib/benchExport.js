@@ -15,6 +15,10 @@ export function engineDisplayName(raw) {
     case 'llama.cpp':
     case 'llama':
       return 'llama.cpp';
+    case 'ik_llama':
+    case 'ik-llama':
+    case 'ik_llama.cpp':
+      return 'ik_llama.cpp';
     case 'vllm':
       return 'vLLM';
     case 'sglang':
@@ -26,6 +30,18 @@ export function engineDisplayName(raw) {
     case 'mlx_lm':
     case 'mlx-lm':
       return 'mlx-lm';
+    case 'koboldcpp':
+    case 'kobold':
+      return 'KoboldCpp';
+    case 'tabbyapi':
+    case 'tabby':
+    case 'exllama':
+    case 'exllamav2':
+    case 'exllamav3':
+      return 'TabbyAPI';
+    case 'ktransformers':
+    case 'ktransformer':
+      return 'ktransformers';
     case '':
       return 'Unknown';
     default:
@@ -369,20 +385,80 @@ export function toRedditMarkdown(detail) {
   headers.push('Peak VRAM');
   aligns.push('---:');
 
-  const lines = [
-    line1,
-    line2,
-    line3,
+  // Issue #2: compact metadata summary (backend, driver, asymmetric KV, parallelism,
+  // batching, model footprint, power envelope) when extras.metadata is present.
+  // Golden fixtures carry no metadata, so their output is unchanged.
+  const metaLine = (() => {
+    const m = r.extras?.metadata;
+    if (!m || typeof m !== 'object') return '';
+    const parts = [];
+    const fmtParams = (n) =>
+      n >= 1e9 ? `${+(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : String(n);
+    if (m.backend) parts.push(String(m.backend));
+    if (m.driver_version) parts.push(`driver ${m.driver_version}`);
+    if (m.kv_quant_v) parts.push(`KV ${r.kv_quant || '?'}/${m.kv_quant_v}`);
+    if (m.split_mode) parts.push(`split ${m.split_mode}`);
+    if (m.tensor_parallel != null) parts.push(`TP${m.tensor_parallel}`);
+    if (m.pipeline_parallel != null) parts.push(`PP${m.pipeline_parallel}`);
+    if (m.n_batch != null) parts.push(`n_batch ${m.n_batch}`);
+    if (m.n_ubatch != null) parts.push(`n_ubatch ${m.n_ubatch}`);
+    if (m.n_gpu_layers != null) parts.push(`${m.n_gpu_layers} GPU layers`);
+    if (m.expert_slots != null || m.expert_total != null) {
+      parts.push(`experts ${m.expert_slots ?? '?'}/${m.expert_total ?? '?'}`);
+    }
+    if (m.ram_experts_mib != null) parts.push(`CPU experts ${m.ram_experts_mib} MiB`);
+    if (m.params_total != null) {
+      parts.push(
+        m.params_active != null
+          ? `${fmtParams(m.params_total)} (${fmtParams(m.params_active)} active)`
+          : fmtParams(m.params_total)
+      );
+    }
+    if (m.model_size_bytes != null) {
+      parts.push(fmtGb(m.model_size_bytes));
+      // Derive bits-per-weight (bpw) when both size and param count are known.
+      if (m.params_total != null && m.params_total > 0) {
+        const bpw = (m.model_size_bytes * 8) / m.params_total;
+        parts.push(`${bpw.toFixed(2)} bpw`);
+      }
+    }
+    if (m.vram_parts) {
+      // vram_parts values are stored in bytes; convert to MiB for display.
+      const toMib = (n) => Math.round((Number(n) || 0) / 1048576);
+      parts.push(
+        `VRAM E${toMib(m.vram_parts.experts)}/K${toMib(m.vram_parts.kv)}/O${toMib(m.vram_parts.other)} MiB`
+      );
+    }
+    if (m.power_limit_w != null) parts.push(`cap ${m.power_limit_w} W`);
+    if (m.sm_clock_mhz != null) parts.push(`${m.sm_clock_mhz} MHz`);
+    if (m.pcie_rx_mb != null || m.pcie_tx_mb != null) {
+      parts.push(`PCIe ${m.pcie_rx_mb ?? '?'}/${m.pcie_tx_mb ?? '?'} MB/s`);
+    }
+    return parts.length ? `**Meta:** ${sanitizeNote(parts.join(', '))}` : '';
+  })();
+
+  const lines = [line1, line2, line3];
+  if (metaLine) lines.push(metaLine);
+  lines.push(
     '',
     `| ${headers.join(' | ')} |`,
     `| ${aligns.join(' | ')} |`,
-  ];
+  );
 
   for (const p of points) {
+    // Concurrency: append c=N to the label only if not already present
+    // (built-in concurrency points are labeled "c=2", "c=4", etc.).
+    const conc = p.extras?.concurrency ?? 1;
+    const label =
+      conc > 1 && !String(p.label).includes(`c=${conc}`) ? `${p.label} (c=${conc})` : p.label;
+    const tgVal =
+      conc > 1 && p.extras?.aggregate_tg_tps != null
+        ? p.extras.aggregate_tg_tps
+        : p.tg_tps;
     const cells = [
-      p.label,
+      label,
       fmtTps(p.pp_tps, p.pp_stddev),
-      fmtTps(p.tg_tps, p.tg_stddev),
+      fmtTps(tgVal, p.tg_stddev),
       fmtMs(p.ttft_ms),
     ];
     if (incTtfa) cells.push(fmtTtfa(p.ttfa_ms, pointTtfaTruncated(p)));
@@ -411,6 +487,99 @@ export function toRedditMarkdown(detail) {
           : `Measured with GHNT (${timingLabel}, temp=0.2, seed=42).`;
   lines.push('');
   lines.push(cleanNote ? `*${baseFoot} Note: ${cleanNote}*` : `*${baseFoot}*`);
+
+  return lines.join('\n');
+}
+
+/**
+ * Build a Markdown comparison table for multiple benchmark runs.
+ * Each run becomes a column; metrics become rows.
+ */
+export function toComparisonMarkdown(details) {
+  const runs = (Array.isArray(details) ? details : []).filter((d) => d && d.model);
+  if (runs.length < 2) return '';
+
+  // Table cells must not contain pipes or line breaks; sanitize like toRedditMarkdown.
+  const cell = (raw) => sanitizeInlineText(String(raw ?? '').replace(/[|\r\n]/g, ' '));
+
+  const multiHw =
+    new Set(runs.map((r) => r.hardware_fingerprint || r.hardware_label).filter(Boolean)).size > 1 ||
+    runs.some((r) => r.source === 'imported_json');
+
+  // Build column headers: "Model (quant) — engine"
+  const headers = runs.map((r) => {
+    const tag = r.quant ? `${cell(r.model)} (${cell(r.quant)})` : cell(r.model);
+    const suffix = multiHw && r.hardware_label ? cell(r.hardware_label) : engineDisplayName(r.engine);
+    return `${tag} — ${suffix}`;
+  });
+
+  // Collect which optional rows to show
+  const anyHasCache = runs.some((r) => r.cache_hit_pct != null);
+  const anyHasTemp = runs.some((r) => r.peak_temp_c != null);
+  const anyHasTokW = runs.some((r) => r.tok_per_watt != null);
+  const anyHasTtfa = runs.some((r) => r.ttfa_ms != null);
+  const anyHasBackend = runs.some(
+    (r) => r.extras?.metadata?.backend != null && String(r.extras.metadata.backend).trim() !== ''
+  );
+
+  // Helper: read a string field from extras.metadata.
+  const metaStr = (r, key) => {
+    const v = r.extras?.metadata?.[key];
+    return v != null ? String(v) : null;
+  };
+
+  const rows = [
+    ['Engine', (r) => engineDisplayName(r.engine) + (r.engine_version ? ` ${cell(r.engine_version)}` : '')],
+    ['Quant', (r) => cell(r.quant) || '-'],
+    [
+      'KV cache',
+      (r) => {
+        const kvV = metaStr(r, 'kv_quant_v');
+        if (kvV && kvV.trim() !== '') {
+          const kvBase = r.kv_quant ? cell(r.kv_quant) : '?';
+          return cell(`${kvBase}/${kvV}`) || '-';
+        }
+        return cell(r.kv_quant) || '-';
+      },
+    ],
+  ];
+  if (anyHasBackend) {
+    rows.push(['Backend', (r) => {
+      const b = metaStr(r, 'backend');
+      return b ? cell(b) : '-';
+    }]);
+  }
+  rows.push(
+    ['Decode (t/s)', (r) => fmtTps(r.tg_tps)],
+    ['Prefill (t/s)', (r) => fmtTps(r.pp_tps)],
+    ['TTFT', (r) => fmtMs(r.ttft_ms)],
+  );
+  if (anyHasTtfa) {
+    rows.push(['First answer', (r) => fmtMs(r.ttfa_ms)]);
+  }
+  rows.push(['Peak VRAM', (r) => fmtGb(r.peak_vram_bytes)]);
+  if (anyHasTokW) {
+    rows.push(['tok/W', (r) => (r.tok_per_watt != null ? r.tok_per_watt.toFixed(2) : '-')]);
+  }
+  if (anyHasCache) {
+    rows.push(['Cache hit', (r) => fmtPct(r.cache_hit_pct)]);
+  } else if (anyHasTemp) {
+    rows.push(['Peak temp', (r) => (r.peak_temp_c != null ? `${r.peak_temp_c}°C` : '-')]);
+  }
+  if (multiHw) {
+    rows.push(['Hardware', (r) => cell(r.hardware_label) || '-']);
+  }
+  rows.push(['Suite', (r) => cell(r.suite_id) || '-']);
+
+  const lines = ['## Benchmark Comparison', ''];
+  lines.push(`| Metric | ${headers.join(' | ')} |`);
+  lines.push(`| --- | ${headers.map(() => '---').join(' | ')} |`);
+  for (const [label, getter] of rows) {
+    const cells = runs.map((r) => getter(r));
+    lines.push(`| ${label} | ${cells.join(' | ')} |`);
+  }
+  lines.push('');
+  lines.push(`*Compared ${runs.length} runs with GHNT.*`);
 
   return lines.join('\n');
 }

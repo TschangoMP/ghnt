@@ -19,10 +19,12 @@ use crate::demo::{seed_demo_store, DemoRuntimeEngine};
 use crate::mcp::{handle_jsonrpc_payload, McpContext, RuntimeSource};
 use crate::models::{LiveRuntime, RecentWindowStats, RequestRecord};
 use crate::otlp::{parse_otlp_logs, parse_otlp_traces, OtlpError, OtlpFormat};
+use crate::pricing::{sync_prices, ModelPrice, PriceSource};
 use crate::proxy::{build_proxy_router_with_auth, is_allowed_loopback_request, is_loopback_host};
 use crate::render::{get_static_asset, render_live_html};
 use crate::store::{
-    range_seconds, CaptureSessionError, DeltaData, QueryFilter, SnapshotOpts, UsageStore,
+    range_seconds, CaptureSessionError, DeltaData, PricingOverview, QueryFilter, SnapshotOpts,
+    UsageStore,
 };
 use axum::{
     body::{Body, Bytes},
@@ -33,7 +35,7 @@ use axum::{
         sse::{Event, KeepAlive, Sse},
         IntoResponse, Response,
     },
-    routing::{delete, get, post},
+    routing::{delete, get, post, put},
     Json, Router,
 };
 use chrono::Utc;
@@ -117,6 +119,34 @@ impl AppState {
             reason,
         }
     }
+
+    pub fn pricing_capabilities(&self) -> (bool, bool, Option<String>) {
+        let read_only = self.bench_config.read_only;
+        let lan_blocked = !self.loopback_only && !self.bench_config.allow_lan_bench;
+        let can_edit = !read_only && !lan_blocked;
+        let can_sync = can_edit && !self.demo;
+        let reason = if read_only {
+            Some("Read-only mode enabled (--read-only)".to_string())
+        } else if lan_blocked {
+            Some(
+                "Pricing mutations are disabled on non-loopback binds (pass --allow-lan-bench or set GHNT_ALLOW_NONLOOPBACK_BENCH=1)".to_string(),
+            )
+        } else if self.demo {
+            Some("Catalog sync is disabled in demo mode".to_string())
+        } else {
+            None
+        };
+        (can_edit, can_sync, reason)
+    }
+
+    pub fn broadcast_version_bump(&self) {
+        let now_ts = Utc::now().timestamp();
+        let mut cur = self.runtime_tx.borrow().clone();
+        cur.ts = now_ts;
+        cur.version = self.store.version();
+        self.runtime_tx.send_replace(cur);
+    }
+
     pub fn record_ingest_error(&self, msg: String) {
         if let Ok(mut d) = self.diagnostics.lock() {
             d.last_ingest_error = Some(msg);
@@ -244,6 +274,62 @@ async fn bench_mutation_guard(
     next.run(req).await
 }
 
+async fn pricing_mutation_guard(
+    State(state): State<AppState>,
+    req: Request<Body>,
+    next: Next,
+) -> Response {
+    let (can_edit, can_sync, reason) = state.pricing_capabilities();
+    let method = req.method().clone();
+    let path = req.uri().path().to_string();
+
+    if !can_edit {
+        return json_err(
+            StatusCode::FORBIDDEN,
+            reason
+                .as_deref()
+                .unwrap_or("pricing mutations are disabled"),
+        );
+    }
+    if method == Method::POST && path == "/api/prices/sync" && !can_sync {
+        return json_err(
+            StatusCode::FORBIDDEN,
+            reason
+                .as_deref()
+                .unwrap_or("pricing catalog sync is disabled"),
+        );
+    }
+    if state.loopback_only && !is_allowed_loopback_request(req.headers()) {
+        return json_err(
+            StatusCode::FORBIDDEN,
+            "rejected non-loopback Host or cross-site browser request",
+        );
+    }
+    if let Some(sfs) = req
+        .headers()
+        .get("sec-fetch-site")
+        .and_then(|v| v.to_str().ok())
+    {
+        if sfs.eq_ignore_ascii_case("cross-site") {
+            return json_err(StatusCode::FORBIDDEN, "cross-site request rejected");
+        }
+    }
+    if method == Method::POST || method == Method::PUT {
+        let ct = req
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        if !ct.to_ascii_lowercase().starts_with("application/json") {
+            return json_err(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "Content-Type must be application/json",
+            );
+        }
+    }
+    next.run(req).await
+}
+
 fn json_err(status: StatusCode, msg: &str) -> Response {
     let mut resp = (status, Json(serde_json::json!({ "error": msg }))).into_response();
     security_headers(&mut resp, false);
@@ -266,6 +352,18 @@ pub fn build_app_router(state: AppState) -> Router {
         .layer(middleware::from_fn_with_state(
             state.clone(),
             bench_mutation_guard,
+        ));
+
+    let pricing_mutations = Router::new()
+        .route("/api/prices/sync", post(handle_api_prices_sync))
+        .route(
+            "/api/prices/mappings",
+            put(handle_api_prices_upsert_mapping).delete(handle_api_prices_delete_mapping),
+        )
+        .layer(DefaultBodyLimit::max(64 * 1024))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            pricing_mutation_guard,
         ));
 
     let mcp_routes = Router::new()
@@ -295,6 +393,8 @@ pub fn build_app_router(state: AppState) -> Router {
         .route("/api/timeseries", get(handle_api_timeseries))
         .route("/api/breakdown", get(handle_api_breakdown))
         .route("/api/requests", get(handle_api_requests))
+        .route("/api/prices", get(handle_api_prices))
+        .route("/api/prices/catalog", get(handle_api_prices_catalog))
         .route("/api/bench/suites", get(handle_bench_suites))
         .route("/api/bench/status", get(handle_bench_status))
         .route("/api/bench/runs", get(handle_bench_runs))
@@ -302,6 +402,7 @@ pub fn build_app_router(state: AppState) -> Router {
         .route("/api/bench/leaderboard", get(handle_bench_leaderboard))
         .route("/api/bench/compare", get(handle_bench_compare))
         .merge(bench_mutations)
+        .merge(pricing_mutations)
         .merge(mcp_routes)
         .merge(otlp_routes)
         .route("/health", get(handle_health))
@@ -571,6 +672,307 @@ async fn handle_api_requests(
         }
         Ok(Err(e)) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct PricingHttpResponse {
+    #[serde(flatten)]
+    overview: PricingOverview,
+    version: u64,
+    can_edit: bool,
+    can_sync: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<String>,
+}
+
+fn build_pricing_http_response(state: &AppState) -> PricingHttpResponse {
+    let active_models: Vec<String> = state
+        .runtime_tx
+        .borrow()
+        .live_runtime
+        .active_models
+        .iter()
+        .map(|m| m.model.clone())
+        .collect();
+    let overview = state.store.pricing_overview(&active_models);
+    let (can_edit, can_sync, reason) = state.pricing_capabilities();
+    PricingHttpResponse {
+        overview,
+        version: state.store.version(),
+        can_edit,
+        can_sync,
+        reason,
+    }
+}
+
+async fn handle_api_prices(State(state): State<AppState>) -> Response {
+    let st = state.clone();
+    match tokio::task::spawn_blocking(move || build_pricing_http_response(&st)).await {
+        Ok(payload) => {
+            let mut resp = ([(header::CACHE_CONTROL, "no-store")], Json(payload)).into_response();
+            security_headers(&mut resp, false);
+            resp
+        }
+        Err(e) => json_err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct PriceCatalogQuery {
+    q: Option<String>,
+    limit: Option<usize>,
+}
+
+async fn handle_api_prices_catalog(
+    State(state): State<AppState>,
+    Query(params): Query<PriceCatalogQuery>,
+) -> Response {
+    let store = state.store.clone();
+    let q = params.q.unwrap_or_default();
+    let limit = params.limit.unwrap_or(30).clamp(1, 200);
+    match tokio::task::spawn_blocking(move || store.search_price_catalog(&q, limit)).await {
+        Ok(res) => {
+            let mut resp = ([(header::CACHE_CONTROL, "no-store")], Json(res)).into_response();
+            security_headers(&mut resp, false);
+            resp
+        }
+        Err(e) => json_err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct PriceSyncBody {
+    #[serde(default)]
+    source: Option<String>,
+}
+
+async fn handle_api_prices_sync(
+    State(state): State<AppState>,
+    Json(body): Json<PriceSyncBody>,
+) -> Response {
+    let source_raw = body
+        .source
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("models.dev");
+    let source = match PriceSource::parse(source_raw) {
+        Ok(s) => s,
+        Err(e) => return json_err(StatusCode::BAD_REQUEST, &e),
+    };
+    let out_path = state.store.prices_path();
+    let catalog = match sync_prices(source, &out_path).await {
+        Ok(c) => c,
+        Err(e) => return json_err(StatusCode::BAD_GATEWAY, &e),
+    };
+    state.store.apply_synced_catalog(catalog);
+    state.broadcast_version_bump();
+
+    let st = state.clone();
+    match tokio::task::spawn_blocking(move || build_pricing_http_response(&st)).await {
+        Ok(payload) => {
+            let mut resp = ([(header::CACHE_CONTROL, "no-store")], Json(payload)).into_response();
+            security_headers(&mut resp, false);
+            resp
+        }
+        Err(e) => json_err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct PriceMappingBody {
+    model: String,
+    #[serde(default)]
+    alias_key: Option<String>,
+    #[serde(default)]
+    reference: Option<String>,
+    #[serde(rename = "in", default)]
+    input_per_1m: Option<f64>,
+    #[serde(default)]
+    cached: Option<f64>,
+    #[serde(default)]
+    out: Option<f64>,
+}
+
+fn validate_usd_rate(name: &str, v: f64) -> Result<f64, String> {
+    if !v.is_finite() || !(0.0..=100_000.0).contains(&v) {
+        return Err(format!(
+            "{name} rate must be a finite number between 0 and 100,000"
+        ));
+    }
+    Ok(v)
+}
+
+async fn handle_api_prices_upsert_mapping(
+    State(state): State<AppState>,
+    Json(body): Json<PriceMappingBody>,
+) -> Response {
+    let model = body.model.trim().to_string();
+    if model.is_empty() {
+        return json_err(StatusCode::BAD_REQUEST, "model name cannot be empty");
+    }
+    if model.len() > 240 {
+        return json_err(
+            StatusCode::BAD_REQUEST,
+            "model name exceeds 240 character limit",
+        );
+    }
+
+    let alias_key = body
+        .alias_key
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("")
+        .to_string();
+    if alias_key.len() > 240 {
+        return json_err(
+            StatusCode::BAD_REQUEST,
+            "alias_key exceeds 240 character limit",
+        );
+    }
+
+    let input_rate = match body.input_per_1m {
+        Some(v) => match validate_usd_rate("input", v) {
+            Ok(x) => Some(x),
+            Err(e) => return json_err(StatusCode::BAD_REQUEST, &e),
+        },
+        None => None,
+    };
+    let cached_rate = match body.cached {
+        Some(v) => match validate_usd_rate("cached", v) {
+            Ok(x) => Some(x),
+            Err(e) => return json_err(StatusCode::BAD_REQUEST, &e),
+        },
+        None => None,
+    };
+    let output_rate = match body.out {
+        Some(v) => match validate_usd_rate("output", v) {
+            Ok(x) => Some(x),
+            Err(e) => return json_err(StatusCode::BAD_REQUEST, &e),
+        },
+        None => None,
+    };
+
+    let custom_ref = body
+        .reference
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.chars().take(160).collect::<String>());
+
+    let price = if !alias_key.is_empty() {
+        if let Some(mut resolved) = state.store.resolve_alias_price(&alias_key) {
+            if let Some(r) = custom_ref {
+                resolved.reference = r;
+            }
+            resolved
+        } else if let (Some(inp), Some(out)) = (input_rate, output_rate) {
+            let (cached, cached_fallback) = match cached_rate {
+                Some(c) => (c, false),
+                None => (inp, true),
+            };
+            ModelPrice {
+                reference: custom_ref.unwrap_or_else(|| alias_key.clone()),
+                input_per_1m: inp,
+                cached,
+                cached_fallback,
+                out,
+            }
+        } else {
+            return json_err(
+                StatusCode::BAD_REQUEST,
+                &format!("unknown catalog reference '{alias_key}'"),
+            );
+        }
+    } else {
+        let (Some(inp), Some(out)) = (input_rate, output_rate) else {
+            return json_err(
+                StatusCode::BAD_REQUEST,
+                "input ('in') and output ('out') USD rates per 1M tokens are required",
+            );
+        };
+        let (cached, cached_fallback) = match cached_rate {
+            Some(c) => (c, false),
+            None => (inp, true),
+        };
+        ModelPrice {
+            reference: custom_ref.unwrap_or_else(|| "custom".to_string()),
+            input_per_1m: inp,
+            cached,
+            cached_fallback,
+            out,
+        }
+    };
+
+    let store = state.store.clone();
+    let upsert_res =
+        tokio::task::spawn_blocking(move || store.upsert_price_override(&model, &alias_key, price))
+            .await;
+    match upsert_res {
+        Ok(Ok(_)) => {
+            state.broadcast_version_bump();
+            let st = state.clone();
+            match tokio::task::spawn_blocking(move || build_pricing_http_response(&st)).await {
+                Ok(payload) => {
+                    let mut resp =
+                        ([(header::CACHE_CONTROL, "no-store")], Json(payload)).into_response();
+                    security_headers(&mut resp, false);
+                    resp
+                }
+                Err(e) => json_err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+            }
+        }
+        Ok(Err(e)) => json_err(StatusCode::BAD_REQUEST, &e),
+        Err(e) => json_err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct DeletePriceMappingQuery {
+    model: Option<String>,
+}
+
+async fn handle_api_prices_delete_mapping(
+    State(state): State<AppState>,
+    Query(params): Query<DeletePriceMappingQuery>,
+) -> Response {
+    let model = params
+        .model
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("")
+        .to_string();
+    if model.is_empty() {
+        return json_err(StatusCode::BAD_REQUEST, "missing 'model' query parameter");
+    }
+    let store = state.store.clone();
+    let del_res = tokio::task::spawn_blocking(move || store.delete_price_override(&model)).await;
+    match del_res {
+        Ok(Ok(deleted)) => {
+            if deleted {
+                state.broadcast_version_bump();
+            }
+            let st = state.clone();
+            match tokio::task::spawn_blocking(move || build_pricing_http_response(&st)).await {
+                Ok(payload) => {
+                    let mut resp = (
+                        [(header::CACHE_CONTROL, "no-store")],
+                        Json(serde_json::json!({
+                            "ok": true,
+                            "deleted": deleted,
+                            "pricing": payload,
+                        })),
+                    )
+                        .into_response();
+                    security_headers(&mut resp, false);
+                    resp
+                }
+                Err(e) => json_err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+            }
+        }
+        Ok(Err(e)) => json_err(StatusCode::BAD_REQUEST, &e),
+        Err(e) => json_err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
 }
 
@@ -2765,5 +3167,215 @@ mod tests {
         assert!(validate_proxy_bind_safety(&route_proxy).is_err());
         let ok_auth = ResolvedAuth::from_raw_for_test(Some("lan-tok"), None, true, false);
         assert!(validate_proxy_bind_safety_with_auth(&route_proxy, &ok_auth).is_ok());
+    }
+
+    #[tokio::test]
+    async fn pricing_endpoints_support_catalog_search_mapping_and_guards() {
+        let mut cfg = crate::demo::demo_config("127.0.0.1".into(), 0, 1.0);
+        cfg.sources.clear();
+        let store = Arc::new(UsageStore::open(&cfg, true).unwrap());
+        store
+            .insert_record(&RequestRecord {
+                ts: Utc::now().timestamp(),
+                source: "proxy".into(),
+                model: "my-unmapped-finetune-q4".into(),
+                client: "opencode".into(),
+                engine: "llamacpp".into(),
+                via: "proxy".into(),
+                status: 200,
+                input_tokens: 1000,
+                output_tokens: 200,
+                cached_tokens: 0,
+                reasoning_tokens: 0,
+                duration_ms: Some(1200),
+                ttft_ms: Some(150),
+                ttfa_ms: Some(150),
+                decode_x10: Some(500),
+                finish: "stop".into(),
+                trace_id: "pricing-trace-1".into(),
+                session_key: String::new(),
+                raw_ts: String::new(),
+            })
+            .unwrap();
+
+        let (state, _) = make_test_state(store.clone(), true, BenchConfig::default(), false);
+        let app = build_app_router(state);
+
+        // 1. GET /api/prices shows unmapped observed model + enabled capabilities
+        let r_get = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/prices")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r_get.status(), StatusCode::OK);
+        let j_get: serde_json::Value =
+            serde_json::from_slice(&r_get.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        assert_eq!(j_get["can_edit"], true);
+        assert_eq!(j_get["can_sync"], true);
+        assert_eq!(j_get["models"][0]["model"], "my-unmapped-finetune-q4");
+        assert_eq!(j_get["models"][0]["match_source"], "unmapped");
+        let v0 = j_get["version"].as_u64().unwrap();
+
+        // 2. GET /api/prices/catalog searches offline bundled catalog
+        let r_cat = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/prices/catalog?q=qwen&limit=10")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r_cat.status(), StatusCode::OK);
+        let j_cat: serde_json::Value =
+            serde_json::from_slice(&r_cat.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        assert_eq!(j_cat["source"], "bundled");
+        assert!(j_cat["total"].as_u64().unwrap() > 0);
+        let first_id = j_cat["items"][0]["id"].as_str().unwrap().to_string();
+
+        // 3. PUT /api/prices/mappings rejects non-JSON Content-Type and negative rates
+        let r_bad_ct = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/prices/mappings")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r_bad_ct.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+
+        let r_bad_rate = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/prices/mappings")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "model": "my-unmapped-finetune-q4",
+                            "in": -1.0,
+                            "out": 2.0
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r_bad_rate.status(), StatusCode::BAD_REQUEST);
+
+        // 4. PUT /api/prices/mappings with catalog alias links & bumps version
+        let r_put = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/prices/mappings")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "model": "my-unmapped-finetune-q4",
+                            "alias_key": first_id,
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r_put.status(), StatusCode::OK);
+        let j_put: serde_json::Value =
+            serde_json::from_slice(&r_put.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        assert!(j_put["version"].as_u64().unwrap() > v0);
+        assert_eq!(j_put["models"][0]["match_source"], "override");
+        assert_eq!(j_put["models"][0]["has_override"], true);
+        assert_eq!(j_put["models"][0]["alias_key"], first_id);
+
+        // 5. DELETE /api/prices/mappings resets override and returns updated pricing payload
+        let r_del = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri("/api/prices/mappings?model=my-unmapped-finetune-q4")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r_del.status(), StatusCode::OK);
+        let del_json: serde_json::Value =
+            serde_json::from_slice(&r_del.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        assert_eq!(del_json["deleted"], true);
+        assert_eq!(del_json["pricing"]["models"][0]["match_source"], "unmapped");
+        assert_eq!(del_json["pricing"]["models"][0]["has_override"], false);
+
+        // 6. Read-only mode blocks pricing mutations (403)
+        let ro_cfg = BenchConfig {
+            read_only: true,
+            ..Default::default()
+        };
+        let (ro_state, _) = make_test_state(store.clone(), true, ro_cfg, false);
+        let ro_app = build_app_router(ro_state);
+        let r_ro = ro_app
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/prices/mappings")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "model": "my-unmapped-finetune-q4",
+                            "in": 0.2,
+                            "out": 0.8
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r_ro.status(), StatusCode::FORBIDDEN);
+
+        // 7. Non-loopback LAN bind blocks pricing mutations unless allow_lan_bench is set
+        let (lan_state, _) = make_test_state(store.clone(), false, BenchConfig::default(), false);
+        let lan_app = build_app_router(lan_state);
+        let r_lan = lan_app
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri("/api/prices/mappings?model=my-unmapped-finetune-q4")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r_lan.status(), StatusCode::FORBIDDEN);
+
+        // 8. Demo mode allows local mapping edits but forbids network catalog sync
+        let (demo_state, _) = make_test_state(store, true, BenchConfig::default(), true);
+        let demo_app = build_app_router(demo_state);
+        let r_demo_sync = demo_app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/prices/sync")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(r#"{"source":"models.dev"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r_demo_sync.status(), StatusCode::FORBIDDEN);
     }
 }

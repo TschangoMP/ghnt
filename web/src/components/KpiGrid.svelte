@@ -147,7 +147,17 @@
       </div>
       <div class="kpi-card-foot num">
         <span class={c.leftErr ? 'txt-err' : ''}>{c.left}</span>
-        {#if c.right}<span>{c.right}</span>{/if}
+        {#if c.id === 'cost' && store.meta.live && store.unmappedInWindow.length > 0}
+          <button
+            type="button"
+            class="kpi-action"
+            onclick={() => store.openPricing(store.unmappedInWindow[0])}
+          >
+            Map prices
+          </button>
+        {:else if c.right}
+          <span>{c.right}</span>
+        {/if}
       </div>
     </article>
   {/each}

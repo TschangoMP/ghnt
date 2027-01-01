@@ -182,6 +182,24 @@
       {#if store.meta.proxy_url}
         <div class="sb-foot-proxy mono" title="Proxy endpoint">{store.meta.proxy_url}</div>
       {/if}
+      {#if store.meta.live}
+        <button
+          type="button"
+          class="sb-item"
+          onclick={() => store.openPricing()}
+        >
+          <svg class="sb-ico" viewBox="0 0 18 18" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9.5 2.5H4.8a1.3 1.3 0 0 0-1.3 1.3v4.7c0 .35.14.68.38.92l5.2 5.2a1.3 1.3 0 0 0 1.84 0l3.7-3.7a1.3 1.3 0 0 0 0-1.84l-5.2-5.2a1.3 1.3 0 0 0-.92-.38Z" />
+            <circle cx="6.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
+          </svg>
+          <span class="sb-lbl">Prices</span>
+          {#if store.unmappedModels.length > 0}
+            <span class="view-count has-issue" title="{store.unmappedModels.length} unmapped {store.unmappedModels.length === 1 ? 'model' : 'models'}">
+              {store.unmappedModels.length}
+            </span>
+          {/if}
+        </button>
+      {/if}
       <button
         type="button"
         class="sb-item"

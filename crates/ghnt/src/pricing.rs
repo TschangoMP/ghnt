@@ -90,6 +90,36 @@ pub struct ModelPrice {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DbPriceOverride {
+    #[serde(default)]
+    pub alias_key: String,
+    pub price: ModelPrice,
+    pub updated_ts: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PriceMatchSource {
+    Override,
+    Config,
+    Synced,
+    Bundled,
+    Unmapped,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CatalogPriceEntry {
+    pub id: String,
+    pub reference: String,
+    #[serde(rename = "in")]
+    pub input_per_1m: f64,
+    pub cached: f64,
+    pub cached_fallback: bool,
+    pub out: f64,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PriceCatalog {
     pub source: String,
     pub license: String,
@@ -243,8 +273,11 @@ const BUILTIN_RULES: &[BuiltinRule] = &[
 fn normalize_model_key(raw: &str) -> String {
     let low = raw.trim().to_ascii_lowercase();
     let short = low.rsplit('/').next().unwrap_or(&low);
-    let mut s = short.replace([':', '_'], "-");
-    for suffix in [
+    let mut s = short
+        .strip_suffix(".gguf")
+        .unwrap_or(short)
+        .replace([':', '_'], "-");
+    const SUFFIXES: &[&str] = &[
         "-mxfp4-vl",
         "-nvfp4-vl",
         "-mxfp4",
@@ -255,23 +288,43 @@ fn normalize_model_key(raw: &str) -> String {
         "-fp16",
         "-gguf",
         "-q4-k-xl",
+        "-q4-k-l",
         "-q4-k-m",
         "-q4-k-s",
         "-q4-0",
+        "-q5-k-xl",
         "-q5-k-m",
+        "-q5-k-s",
+        "-q6-k-xl",
         "-q6-k",
         "-q8-0",
         "-iq4-xs",
+        "-iq4-nl",
+        "-iq3-xxs",
+        "-iq3-xs",
+        "-iq3-m",
         "-iq2-xxs",
+        "-iq2-xs",
+        "-iq2-m",
         "-q4",
         "-q8",
+        "-ud",
         "-vl",
         "-latest",
-    ] {
-        if let Some(stripped) = s.strip_suffix(suffix) {
-            if !stripped.is_empty() {
-                s = stripped.to_string();
+    ];
+    loop {
+        let mut changed = false;
+        for suffix in SUFFIXES {
+            if let Some(stripped) = s.strip_suffix(suffix) {
+                if !stripped.is_empty() {
+                    s = stripped.to_string();
+                    changed = true;
+                    break;
+                }
             }
+        }
+        if !changed {
+            break;
         }
     }
     s
@@ -535,39 +588,27 @@ pub async fn sync_prices(source: PriceSource, out_path: &Path) -> Result<PriceCa
     Ok(catalog)
 }
 
-/// Resolve model pricing with full precedence:
-/// explicit config > synced local catalog (`~/.config/ghnt/prices.json`) > bundled fallback rules.
-pub fn resolve_model_price_with_catalog(
-    model_id: &str,
-    explicit: &BTreeMap<String, ModelPrice>,
-    synced: Option<&PriceCatalog>,
-) -> Option<ModelPrice> {
-    if let Some(exact) = explicit.get(model_id) {
-        return Some(exact.clone());
+/// Look up a reference catalog entry by ID (checks synced catalog first, then built-in rules).
+pub fn lookup_catalog_price(key: &str, synced: Option<&PriceCatalog>) -> Option<ModelPrice> {
+    let low = key.trim().to_ascii_lowercase();
+    if low.is_empty() {
+        return None;
     }
-    let low = model_id.trim().to_ascii_lowercase();
-    for (k, v) in explicit {
-        if k.to_ascii_lowercase() == low {
-            return Some(v.clone());
-        }
-    }
-
     if let Some(cat) = synced {
         if let Some(hit) = cat.models.get(&low) {
             return Some(hit.clone());
         }
-        let bare = low.rsplit('/').next().unwrap_or(&low);
-        if let Some(hit) = cat.models.get(bare) {
-            return Some(hit.clone());
-        }
-        let norm = normalize_model_key(&low);
-        if let Some(hit) = cat.models.get(&norm) {
+        let stripped = low
+            .strip_prefix("models.dev:")
+            .or_else(|| low.strip_prefix("litellm:"))
+            .or_else(|| low.strip_prefix("openrouter:"))
+            .unwrap_or(&low);
+        if let Some(hit) = cat.models.get(stripped) {
             return Some(hit.clone());
         }
     }
-
     for rule in BUILTIN_RULES {
-        if rule.needles.iter().any(|n| low.contains(n)) {
+        if rule.reference.eq_ignore_ascii_case(&low) {
             return Some(ModelPrice {
                 reference: rule.reference.to_string(),
                 input_per_1m: rule.input_per_1m,
@@ -580,6 +621,207 @@ pub fn resolve_model_price_with_catalog(
     None
 }
 
+/// Search available reference catalog models (synced catalog + offline built-in fallback rules).
+/// Returns `(total_matching, top_entries)` deduplicated by canonical reference.
+pub fn search_price_catalog(
+    synced: Option<&PriceCatalog>,
+    query: &str,
+    limit: usize,
+) -> (usize, Vec<CatalogPriceEntry>) {
+    let mut by_ref: BTreeMap<String, CatalogPriceEntry> = BTreeMap::new();
+
+    if let Some(cat) = synced {
+        // Insert canonical provider/model entries first so bare aliases do not shadow them.
+        for (key, price) in &cat.models {
+            if !key.contains('/') {
+                continue;
+            }
+            by_ref
+                .entry(price.reference.clone())
+                .or_insert_with(|| CatalogPriceEntry {
+                    id: key.clone(),
+                    reference: price.reference.clone(),
+                    input_per_1m: price.input_per_1m,
+                    cached: price.cached,
+                    cached_fallback: price.cached_fallback,
+                    out: price.out,
+                    source: cat.source.clone(),
+                });
+        }
+        for (key, price) in &cat.models {
+            if key.contains('/') {
+                continue;
+            }
+            by_ref
+                .entry(price.reference.clone())
+                .or_insert_with(|| CatalogPriceEntry {
+                    id: key.clone(),
+                    reference: price.reference.clone(),
+                    input_per_1m: price.input_per_1m,
+                    cached: price.cached,
+                    cached_fallback: price.cached_fallback,
+                    out: price.out,
+                    source: cat.source.clone(),
+                });
+        }
+    }
+
+    for rule in BUILTIN_RULES {
+        let already = by_ref.values().any(|e| {
+            e.id.eq_ignore_ascii_case(rule.reference)
+                || e.reference
+                    .to_ascii_lowercase()
+                    .ends_with(&format!(":{}", rule.reference.to_ascii_lowercase()))
+        });
+        if !already {
+            by_ref
+                .entry(format!("bundled:{}", rule.reference))
+                .or_insert_with(|| CatalogPriceEntry {
+                    id: rule.reference.to_string(),
+                    reference: rule.reference.to_string(),
+                    input_per_1m: rule.input_per_1m,
+                    cached: rule.cached_per_1m,
+                    cached_fallback: (rule.cached_per_1m - rule.input_per_1m).abs() < 1e-12,
+                    out: rule.output_per_1m,
+                    source: "bundled".to_string(),
+                });
+        }
+    }
+
+    let tokens: Vec<String> = query
+        .split_whitespace()
+        .map(|t| t.to_ascii_lowercase())
+        .filter(|t| !t.is_empty())
+        .collect();
+    let full_q = query.trim().to_ascii_lowercase();
+
+    let mut scored: Vec<(u8, CatalogPriceEntry)> = by_ref
+        .into_values()
+        .filter_map(|entry| {
+            let hay_id = entry.id.to_ascii_lowercase();
+            let hay_ref = entry.reference.to_ascii_lowercase();
+            if !tokens
+                .iter()
+                .all(|tok| hay_id.contains(tok) || hay_ref.contains(tok))
+            {
+                return None;
+            }
+            let rank = if full_q.is_empty() {
+                3
+            } else if hay_id == full_q || hay_id.rsplit('/').next() == Some(full_q.as_str()) {
+                0
+            } else if hay_id.starts_with(&full_q)
+                || hay_id
+                    .rsplit('/')
+                    .next()
+                    .is_some_and(|b| b.starts_with(&full_q))
+            {
+                1
+            } else {
+                2
+            };
+            Some((rank, entry))
+        })
+        .collect();
+
+    scored.sort_by(|a, b| {
+        let a_bundled = u8::from(a.1.source == "bundled");
+        let b_bundled = u8::from(b.1.source == "bundled");
+        a.0.cmp(&b.0)
+            .then_with(|| a_bundled.cmp(&b_bundled))
+            .then_with(|| a.1.id.cmp(&b.1.id))
+    });
+    let total = scored.len();
+    let cap = limit.clamp(1, 200);
+    let items = scored.into_iter().take(cap).map(|(_, e)| e).collect();
+    (total, items)
+}
+
+/// Resolve model pricing with full precedence and provenance:
+/// 1. UI / SQLite overrides (`model_price_overrides`) — refreshing linked `alias_key` from synced catalog when present
+/// 2. Explicit config (`[cost.models.*]` or `cost_model_path`)
+/// 3. Synced local catalog (`~/.config/ghnt/prices.json`)
+/// 4. Bundled offline fallback rules (`BUILTIN_RULES`)
+pub fn resolve_model_price_detailed(
+    model_id: &str,
+    db_overrides: &BTreeMap<String, DbPriceOverride>,
+    explicit: &BTreeMap<String, ModelPrice>,
+    synced: Option<&PriceCatalog>,
+) -> (PriceMatchSource, String, Option<ModelPrice>) {
+    let low = model_id.trim().to_ascii_lowercase();
+
+    let db_hit = db_overrides.get(model_id).or_else(|| {
+        db_overrides
+            .iter()
+            .find(|(k, _)| k.to_ascii_lowercase() == low)
+            .map(|(_, v)| v)
+    });
+    if let Some(ov) = db_hit {
+        let resolved = if !ov.alias_key.trim().is_empty() {
+            lookup_catalog_price(&ov.alias_key, synced).unwrap_or_else(|| ov.price.clone())
+        } else {
+            ov.price.clone()
+        };
+        return (
+            PriceMatchSource::Override,
+            ov.alias_key.clone(),
+            Some(resolved),
+        );
+    }
+
+    if let Some(exact) = explicit.get(model_id) {
+        return (PriceMatchSource::Config, String::new(), Some(exact.clone()));
+    }
+    for (k, v) in explicit {
+        if k.to_ascii_lowercase() == low {
+            return (PriceMatchSource::Config, String::new(), Some(v.clone()));
+        }
+    }
+
+    if let Some(cat) = synced {
+        if let Some(hit) = cat.models.get(&low) {
+            return (PriceMatchSource::Synced, String::new(), Some(hit.clone()));
+        }
+        let bare = low.rsplit('/').next().unwrap_or(&low);
+        if let Some(hit) = cat.models.get(bare) {
+            return (PriceMatchSource::Synced, String::new(), Some(hit.clone()));
+        }
+        let norm = normalize_model_key(&low);
+        if let Some(hit) = cat.models.get(&norm) {
+            return (PriceMatchSource::Synced, String::new(), Some(hit.clone()));
+        }
+    }
+
+    for rule in BUILTIN_RULES {
+        if rule.needles.iter().any(|n| low.contains(n)) {
+            return (
+                PriceMatchSource::Bundled,
+                String::new(),
+                Some(ModelPrice {
+                    reference: rule.reference.to_string(),
+                    input_per_1m: rule.input_per_1m,
+                    cached: rule.cached_per_1m,
+                    cached_fallback: (rule.cached_per_1m - rule.input_per_1m).abs() < 1e-12,
+                    out: rule.output_per_1m,
+                }),
+            );
+        }
+    }
+
+    (PriceMatchSource::Unmapped, String::new(), None)
+}
+
+/// Resolve model pricing with full precedence:
+/// explicit config > synced local catalog (`~/.config/ghnt/prices.json`) > bundled fallback rules.
+pub fn resolve_model_price_with_catalog(
+    model_id: &str,
+    explicit: &BTreeMap<String, ModelPrice>,
+    synced: Option<&PriceCatalog>,
+) -> Option<ModelPrice> {
+    let empty_ov = BTreeMap::new();
+    resolve_model_price_detailed(model_id, &empty_ov, explicit, synced).2
+}
+
 #[cfg(test)]
 pub fn resolve_model_price(
     model_id: &str,
@@ -588,15 +830,25 @@ pub fn resolve_model_price(
     resolve_model_price_with_catalog(model_id, explicit, None)
 }
 
-pub fn effective_mappings_for_models_with_catalog(
+pub fn effective_mappings_for_models_with_overrides(
     models: &[String],
+    db_overrides: &BTreeMap<String, DbPriceOverride>,
     explicit: &BTreeMap<String, ModelPrice>,
     synced: Option<&PriceCatalog>,
 ) -> BTreeMap<String, ModelPrice> {
     let mut out = explicit.clone();
+    for (k, ov) in db_overrides {
+        let resolved = if !ov.alias_key.trim().is_empty() {
+            lookup_catalog_price(&ov.alias_key, synced).unwrap_or_else(|| ov.price.clone())
+        } else {
+            ov.price.clone()
+        };
+        out.insert(k.clone(), resolved);
+    }
     for m in models {
         if !out.contains_key(m) {
-            if let Some(matched) = resolve_model_price_with_catalog(m, explicit, synced) {
+            if let Some(matched) = resolve_model_price_detailed(m, db_overrides, explicit, synced).2
+            {
                 out.insert(m.clone(), matched);
             }
         }
@@ -681,5 +933,57 @@ mod tests {
         let or_cat = parse_openrouter_json(or_json, "2026-12-23T00:00:00Z").unwrap();
         assert!((or_cat.models["qwen/qwen3-coder"].out - 0.8).abs() < 1e-6);
         assert!((or_cat.models["qwen3-coder"].cached - 0.05).abs() < 1e-6);
+    }
+
+    #[test]
+    fn stacked_gguf_suffixes_catalog_search_and_live_alias_overrides() {
+        let md_json = r#"{
+            "qwen": {
+                "models": {
+                    "qwen3-32b": { "id": "qwen3-32b", "cost": { "input": 0.12, "output": 0.36, "cache_read": 0.03 } }
+                }
+            }
+        }"#;
+        let cat = parse_models_dev_json(md_json, "2026-12-23T00:00:00Z").unwrap();
+        let explicit = BTreeMap::new();
+
+        // Stacked `.gguf` + `-Q4_K_XL` + `-UD` suffixes normalize cleanly against synced catalog
+        let hit = resolve_model_price_with_catalog(
+            "unsloth/Qwen3-32B-UD-Q4_K_XL.gguf",
+            &explicit,
+            Some(&cat),
+        )
+        .unwrap();
+        assert_eq!(hit.reference, "models.dev:qwen/qwen3-32b");
+        assert!((hit.input_per_1m - 0.12).abs() < 1e-9);
+
+        // Catalog search returns synced entries deduplicated alongside bundled rules
+        let (total, entries) = search_price_catalog(Some(&cat), "qwen3", 10);
+        assert!(total >= 1);
+        assert_eq!(entries[0].id, "qwen/qwen3-32b");
+
+        // Linked alias DB override picks up refreshed synced catalog price automatically
+        let mut overrides = BTreeMap::new();
+        overrides.insert(
+            "my-local-alias".to_string(),
+            DbPriceOverride {
+                alias_key: "qwen/qwen3-32b".to_string(),
+                price: ModelPrice {
+                    reference: "stale".to_string(),
+                    input_per_1m: 0.99,
+                    cached: 0.99,
+                    cached_fallback: true,
+                    out: 9.99,
+                },
+                updated_ts: 100,
+            },
+        );
+        let (src, alias, price) =
+            resolve_model_price_detailed("my-local-alias", &overrides, &explicit, Some(&cat));
+        assert_eq!(src, PriceMatchSource::Override);
+        assert_eq!(alias, "qwen/qwen3-32b");
+        let p = price.unwrap();
+        assert_eq!(p.reference, "models.dev:qwen/qwen3-32b");
+        assert!((p.input_per_1m - 0.12).abs() < 1e-9);
     }
 }

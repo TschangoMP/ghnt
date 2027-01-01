@@ -13,21 +13,22 @@ use crate::icons::load_custom_icons;
 use crate::jsonl::{parse_jsonl_line, LineParse};
 use crate::models::{HardwareSnapshot, LiveRuntime, RecentWindowStats, RequestRecord};
 use crate::pricing::{
-    effective_mappings_for_models_with_catalog, load_price_catalog,
-    resolve_model_price_with_catalog, PriceCatalog, BUNDLED_SNAPSHOT_DATE,
+    effective_mappings_for_models_with_overrides, load_price_catalog, lookup_catalog_price,
+    resolve_model_price_detailed, search_price_catalog, CatalogPriceEntry, DbPriceOverride,
+    ModelPrice, PriceCatalog, PriceMatchSource, BUNDLED_SNAPSHOT_DATE,
 };
 use chrono::{TimeZone, Utc};
 use rusqlite::{params, Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, RwLock};
 
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 
 const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS cursors (
@@ -176,6 +177,17 @@ CREATE TABLE IF NOT EXISTS bench_points (
 
 CREATE INDEX IF NOT EXISTS idx_bench_points_run_seq ON bench_points(run_id, seq);
 CREATE INDEX IF NOT EXISTS idx_bench_points_depth ON bench_points(target_depth, cold_vs_warm, run_id);
+
+CREATE TABLE IF NOT EXISTS model_price_overrides (
+    model           TEXT PRIMARY KEY,
+    alias_key       TEXT NOT NULL DEFAULT '',
+    reference       TEXT NOT NULL DEFAULT '',
+    input_per_1m    REAL NOT NULL,
+    cached_per_1m   REAL NOT NULL,
+    cached_fallback INTEGER NOT NULL DEFAULT 0,
+    output_per_1m   REAL NOT NULL,
+    updated_ts      INTEGER NOT NULL
+);
 "#;
 
 const INSERT_REQ_SQL: &str = r#"
@@ -777,6 +789,48 @@ pub fn classify_request_issue(rec: &RequestRecord) -> &'static str {
     "ok"
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct PricingSyncedSummary {
+    pub source: String,
+    pub license: String,
+    pub synced_at: String,
+    pub entries: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ModelPriceStatus {
+    pub model: String,
+    pub match_source: PriceMatchSource,
+    pub alias_key: String,
+    pub price: Option<ModelPrice>,
+    pub has_override: bool,
+    pub has_config: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PricingOverview {
+    pub currency: String,
+    pub currency_symbol: String,
+    pub fx_per_usd: f64,
+    pub snapshot_date: String,
+    pub synced: Option<PricingSyncedSummary>,
+    pub cost: CostPayload,
+    pub models: Vec<ModelPriceStatus>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CatalogSearchResponse {
+    pub source: String,
+    pub total: usize,
+    pub items: Vec<CatalogPriceEntry>,
+}
+
+struct PricingState {
+    cost_cfg: CostConfig,
+    synced_prices: Option<PriceCatalog>,
+    db_overrides: BTreeMap<String, DbPriceOverride>,
+}
+
 struct WriterState {
     conn: Connection,
     dicts: DictTables,
@@ -786,8 +840,7 @@ struct WriterState {
 pub struct UsageStore {
     db_path: Option<PathBuf>,
     sources_cfg: Vec<SourceConfig>,
-    cost_cfg: CostConfig,
-    synced_prices: Option<PriceCatalog>,
+    pricing: RwLock<PricingState>,
     timezone: String,
     interactive_clients: Vec<String>,
     icons_dir: PathBuf,
@@ -831,6 +884,7 @@ impl UsageStore {
 
         let (total, min_ts, max_ts) = query_initial_stats(&conn)?;
         let dicts = hydrate_dicts(&conn)?;
+        let db_overrides = load_db_price_overrides(&conn)?;
 
         let mut cost_cfg = cfg.cost.clone();
         let synced_prices = if force_memory {
@@ -850,8 +904,11 @@ impl UsageStore {
         let store = Self {
             db_path,
             sources_cfg: cfg.sources.clone(),
-            cost_cfg,
-            synced_prices,
+            pricing: RwLock::new(PricingState {
+                cost_cfg,
+                synced_prices,
+                db_overrides,
+            }),
             timezone: cfg.timezone.clone(),
             interactive_clients: cfg.interactive_clients.clone(),
             icons_dir: cfg.resolved_icons_dir(),
@@ -868,6 +925,213 @@ impl UsageStore {
         };
         store.sync()?;
         Ok(store)
+    }
+
+    pub fn prices_path(&self) -> PathBuf {
+        self.pricing.read().unwrap().cost_cfg.resolved_prices_path()
+    }
+
+    pub fn resolve_alias_price(&self, alias_key: &str) -> Option<ModelPrice> {
+        let guard = self.pricing.read().unwrap();
+        lookup_catalog_price(alias_key, guard.synced_prices.as_ref())
+    }
+
+    pub fn search_price_catalog(&self, query: &str, limit: usize) -> CatalogSearchResponse {
+        let guard = self.pricing.read().unwrap();
+        let source = guard
+            .synced_prices
+            .as_ref()
+            .map(|c| c.source.clone())
+            .unwrap_or_else(|| "bundled".to_string());
+        let (total, items) = search_price_catalog(guard.synced_prices.as_ref(), query, limit);
+        CatalogSearchResponse {
+            source,
+            total,
+            items,
+        }
+    }
+
+    pub fn pricing_overview(&self, extra_models: &[String]) -> PricingOverview {
+        let mut all_models: BTreeSet<String> = {
+            let guard = self.writer.lock().unwrap();
+            guard.dicts.models.iter().cloned().collect()
+        };
+        for m in extra_models {
+            let t = m.trim();
+            if !t.is_empty() {
+                all_models.insert(t.to_string());
+            }
+        }
+
+        let guard = self.pricing.read().unwrap();
+        for k in guard.db_overrides.keys() {
+            all_models.insert(k.clone());
+        }
+        for k in guard.cost_cfg.mappings.keys() {
+            all_models.insert(k.clone());
+        }
+
+        let model_list: Vec<String> = all_models.into_iter().collect();
+        let effective = effective_mappings_for_models_with_overrides(
+            &model_list,
+            &guard.db_overrides,
+            &guard.cost_cfg.mappings,
+            guard.synced_prices.as_ref(),
+        );
+
+        let mut rows: Vec<ModelPriceStatus> = model_list
+            .iter()
+            .map(|m| {
+                let low = m.to_ascii_lowercase();
+                let (match_source, alias_key, price) = resolve_model_price_detailed(
+                    m,
+                    &guard.db_overrides,
+                    &guard.cost_cfg.mappings,
+                    guard.synced_prices.as_ref(),
+                );
+                let has_override = guard.db_overrides.contains_key(m)
+                    || guard
+                        .db_overrides
+                        .keys()
+                        .any(|k| k.to_ascii_lowercase() == low);
+                let has_config = guard.cost_cfg.mappings.contains_key(m)
+                    || guard
+                        .cost_cfg
+                        .mappings
+                        .keys()
+                        .any(|k| k.to_ascii_lowercase() == low);
+                ModelPriceStatus {
+                    model: m.clone(),
+                    match_source,
+                    alias_key,
+                    price,
+                    has_override,
+                    has_config,
+                }
+            })
+            .collect();
+
+        // Surface unmapped models first, then custom overrides, then auto-detected.
+        rows.sort_by(|a, b| {
+            let rank = |s: PriceMatchSource| match s {
+                PriceMatchSource::Unmapped => 0u8,
+                PriceMatchSource::Override => 1,
+                PriceMatchSource::Config => 2,
+                PriceMatchSource::Synced => 3,
+                PriceMatchSource::Bundled => 4,
+            };
+            rank(a.match_source)
+                .cmp(&rank(b.match_source))
+                .then_with(|| a.model.cmp(&b.model))
+        });
+
+        let synced = guard.synced_prices.as_ref().map(|c| PricingSyncedSummary {
+            source: c.source.clone(),
+            license: c.license.clone(),
+            synced_at: c.synced_at.clone(),
+            entries: c.models.len(),
+        });
+
+        PricingOverview {
+            currency: guard.cost_cfg.currency.clone(),
+            currency_symbol: guard.cost_cfg.currency_symbol.clone(),
+            fx_per_usd: guard.cost_cfg.fx_per_usd,
+            snapshot_date: guard.cost_cfg.pricing_snapshot.clone(),
+            synced,
+            cost: guard.cost_cfg.to_payload(effective),
+            models: rows,
+        }
+    }
+
+    pub fn apply_synced_catalog(&self, catalog: PriceCatalog) {
+        let mut guard = self.pricing.write().unwrap();
+        let date_part = catalog.synced_at.get(..10).unwrap_or(&catalog.synced_at);
+        guard.cost_cfg.pricing_snapshot = format!("{} ({date_part})", catalog.source);
+        guard.synced_prices = Some(catalog);
+        drop(guard);
+        self.version.fetch_add(1, Ordering::AcqRel);
+    }
+
+    pub fn upsert_price_override(
+        &self,
+        model: &str,
+        alias_key: &str,
+        price: ModelPrice,
+    ) -> Result<ModelPrice, String> {
+        let clean_model = model.trim();
+        if clean_model.is_empty() {
+            return Err("model name cannot be empty".to_string());
+        }
+        let clean_alias = alias_key.trim().to_string();
+        let now_ts = Utc::now().timestamp();
+        {
+            let guard = self.writer.lock().unwrap();
+            guard
+                .conn
+                .execute(
+                    "INSERT INTO model_price_overrides (
+                        model, alias_key, reference, input_per_1m, cached_per_1m, cached_fallback, output_per_1m, updated_ts
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                     ON CONFLICT(model) DO UPDATE SET
+                        alias_key = excluded.alias_key,
+                        reference = excluded.reference,
+                        input_per_1m = excluded.input_per_1m,
+                        cached_per_1m = excluded.cached_per_1m,
+                        cached_fallback = excluded.cached_fallback,
+                        output_per_1m = excluded.output_per_1m,
+                        updated_ts = excluded.updated_ts",
+                    params![
+                        clean_model,
+                        clean_alias,
+                        price.reference,
+                        price.input_per_1m,
+                        price.cached,
+                        if price.cached_fallback { 1i64 } else { 0i64 },
+                        price.out,
+                        now_ts,
+                    ],
+                )
+                .map_err(|e| format!("failed saving price override: {e}"))?;
+        }
+        {
+            let mut p = self.pricing.write().unwrap();
+            p.db_overrides.insert(
+                clean_model.to_string(),
+                DbPriceOverride {
+                    alias_key: clean_alias,
+                    price: price.clone(),
+                    updated_ts: now_ts,
+                },
+            );
+        }
+        self.version.fetch_add(1, Ordering::AcqRel);
+        Ok(price)
+    }
+
+    pub fn delete_price_override(&self, model: &str) -> Result<bool, String> {
+        let clean_model = model.trim();
+        if clean_model.is_empty() {
+            return Err("model name cannot be empty".to_string());
+        }
+        let changed = {
+            let guard = self.writer.lock().unwrap();
+            guard
+                .conn
+                .execute(
+                    "DELETE FROM model_price_overrides WHERE model = ?1 OR lower(model) = lower(?1)",
+                    params![clean_model],
+                )
+                .map_err(|e| format!("failed deleting price override: {e}"))?
+        };
+        {
+            let mut p = self.pricing.write().unwrap();
+            let low = clean_model.to_ascii_lowercase();
+            p.db_overrides.retain(|k, _| k.to_ascii_lowercase() != low);
+        }
+        if changed > 0 {
+            self.version.fetch_add(1, Ordering::AcqRel);
+        }
+        Ok(changed > 0)
     }
 
     pub fn db_path_display(&self) -> String {
@@ -1408,11 +1672,24 @@ impl UsageStore {
         let finishes = guard.dicts.finishes.clone();
         drop(guard);
 
-        let effective_prices = effective_mappings_for_models_with_catalog(
-            &models,
-            &self.cost_cfg.mappings,
-            self.synced_prices.as_ref(),
-        );
+        let mut price_models = models.clone();
+        if let Some(ref rt) = live_runtime {
+            for am in &rt.active_models {
+                if !am.model.trim().is_empty() && !price_models.contains(&am.model) {
+                    price_models.push(am.model.clone());
+                }
+            }
+        }
+        let cost_payload = {
+            let p = self.pricing.read().unwrap();
+            let effective_prices = effective_mappings_for_models_with_overrides(
+                &price_models,
+                &p.db_overrides,
+                &p.cost_cfg.mappings,
+                p.synced_prices.as_ref(),
+            );
+            p.cost_cfg.to_payload(effective_prices)
+        };
         Ok(SnapshotPayload {
             generated_at: if live {
                 now_iso(&self.timezone)
@@ -1436,7 +1713,7 @@ impl UsageStore {
             skipped_lines: self.skipped_lines(),
             sources: if live { sources_seen } else { Vec::new() },
             interactive_clients: self.interactive_clients.clone(),
-            cost: self.cost_cfg.to_payload(effective_prices),
+            cost: cost_payload,
             models,
             clients,
             engines,
@@ -1513,9 +1790,16 @@ impl UsageStore {
             Some((ps, pe)) => Some(self.compute_summary_period(filter, Some(ps), Some(pe))?),
             None => None,
         };
+        let (currency, currency_symbol) = {
+            let p = self.pricing.read().unwrap();
+            (
+                p.cost_cfg.currency.clone(),
+                p.cost_cfg.currency_symbol.clone(),
+            )
+        };
         Ok(SummaryResponse {
-            currency: self.cost_cfg.currency.clone(),
-            currency_symbol: self.cost_cfg.currency_symbol.clone(),
+            currency,
+            currency_symbol,
             current: cur,
             previous: prev,
         })
@@ -1968,16 +2252,19 @@ impl UsageStore {
     }
 
     fn est_cloud_cost(&self, model: &str, inp: i64, cached: i64, out: i64) -> Option<f64> {
-        let p = resolve_model_price_with_catalog(
+        let guard = self.pricing.read().unwrap();
+        let p = resolve_model_price_detailed(
             model,
-            &self.cost_cfg.mappings,
-            self.synced_prices.as_ref(),
-        )?;
+            &guard.db_overrides,
+            &guard.cost_cfg.mappings,
+            guard.synced_prices.as_ref(),
+        )
+        .2?;
         let fresh = (inp - cached).max(0) as f64;
         let usd =
             (fresh * p.input_per_1m + cached.max(0) as f64 * p.cached + out.max(0) as f64 * p.out)
                 / 1_000_000.0;
-        Some(usd * self.cost_cfg.fx_per_usd)
+        Some(usd * guard.cost_cfg.fx_per_usd)
     }
 
     fn compute_summary_period(
@@ -3241,14 +3528,17 @@ impl UsageStore {
     }
 
     fn est_wasted_cache_cost(&self, model: &str, fresh: i64) -> Option<f64> {
-        let p = resolve_model_price_with_catalog(
+        let guard = self.pricing.read().unwrap();
+        let p = resolve_model_price_detailed(
             model,
-            &self.cost_cfg.mappings,
-            self.synced_prices.as_ref(),
-        )?;
+            &guard.db_overrides,
+            &guard.cost_cfg.mappings,
+            guard.synced_prices.as_ref(),
+        )
+        .2?;
         let diff = (p.input_per_1m - p.cached).max(0.0);
         let usd = (fresh.max(0) as f64 * diff) / 1_000_000.0;
-        Some(usd * self.cost_cfg.fx_per_usd)
+        Some(usd * guard.cost_cfg.fx_per_usd)
     }
 
     /// Root-cause performance diagnostics: Read/Think/Answer latency anatomy, context-depth scaling
@@ -3719,10 +4009,17 @@ impl UsageStore {
             }
         }
 
+        let (currency, currency_symbol) = {
+            let p = self.pricing.read().unwrap();
+            (
+                p.cost_cfg.currency.clone(),
+                p.cost_cfg.currency_symbol.clone(),
+            )
+        };
         Ok(DiagnosticsReport {
             reqs: total,
-            currency: self.cost_cfg.currency.clone(),
-            currency_symbol: self.cost_cfg.currency_symbol.clone(),
+            currency,
+            currency_symbol,
             latency_phases,
             context_bands,
             cache: CacheDiag {
@@ -4253,9 +4550,16 @@ impl UsageStore {
             });
         }
 
+        let (currency, currency_symbol) = {
+            let p = self.pricing.read().unwrap();
+            (
+                p.cost_cfg.currency.clone(),
+                p.cost_cfg.currency_symbol.clone(),
+            )
+        };
         Ok(CompareStacksReport {
-            currency: self.cost_cfg.currency.clone(),
-            currency_symbol: self.cost_cfg.currency_symbol.clone(),
+            currency,
+            currency_symbol,
             candidates,
             selected_ids,
             items,
@@ -4694,6 +4998,47 @@ fn migrate_schema(conn: &Connection) -> Result<(), String> {
             .map_err(|e| format!("set user_version: {e}"))?;
     }
     Ok(())
+}
+
+fn load_db_price_overrides(conn: &Connection) -> Result<BTreeMap<String, DbPriceOverride>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT model, alias_key, reference, input_per_1m, cached_per_1m, cached_fallback, output_per_1m, updated_ts
+             FROM model_price_overrides",
+        )
+        .map_err(|e| format!("prepare model_price_overrides: {e}"))?;
+    let rows = stmt
+        .query_map([], |r| {
+            let model: String = r.get(0)?;
+            let alias_key: String = r.get(1)?;
+            let reference: String = r.get(2)?;
+            let input_per_1m: f64 = r.get(3)?;
+            let cached: f64 = r.get(4)?;
+            let cached_fallback: i64 = r.get(5)?;
+            let out: f64 = r.get(6)?;
+            let updated_ts: i64 = r.get(7)?;
+            Ok((
+                model,
+                DbPriceOverride {
+                    alias_key,
+                    price: ModelPrice {
+                        reference,
+                        input_per_1m,
+                        cached,
+                        cached_fallback: cached_fallback != 0,
+                        out,
+                    },
+                    updated_ts,
+                },
+            ))
+        })
+        .map_err(|e| format!("query model_price_overrides: {e}"))?;
+    let mut out = BTreeMap::new();
+    for item in rows {
+        let (k, v) = item.map_err(|e| format!("row model_price_overrides: {e}"))?;
+        out.insert(k, v);
+    }
+    Ok(out)
 }
 
 fn query_initial_stats(conn: &Connection) -> Result<(u64, Option<i64>, Option<i64>), String> {
@@ -5315,12 +5660,12 @@ mod tests {
         let store = UsageStore::open(&cfg, false).unwrap();
         assert_eq!(store.total_records(), 1);
 
-        // Verify PRAGMA user_version == 3
+        // Verify PRAGMA user_version == SCHEMA_VERSION
         let ver: i64 = Connection::open(&db)
             .unwrap()
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(ver, 3);
+        assert_eq!(ver, SCHEMA_VERSION);
 
         let make_run = |id: &str, ts: i64, tg: f64| BenchRunDetail {
             run: BenchRun {
@@ -5613,5 +5958,84 @@ mod tests {
             }
             other => panic!("expected Untimed error, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn price_overrides_persist_in_sqlite_and_update_live_overview() {
+        let dir = tempdir().unwrap();
+        let db = dir.path().join("prices-test.db");
+        let cfg = GhntConfig {
+            db_path: Some(db),
+            ..Default::default()
+        };
+
+        let store = UsageStore::open(&cfg, false).unwrap();
+        let rec = RequestRecord {
+            ts: 1_760_000_000,
+            source: "test".to_string(),
+            model: "custom-finetune-v1".to_string(),
+            client: "opencode".to_string(),
+            engine: "llama.cpp".to_string(),
+            via: "proxy".to_string(),
+            status: 200,
+            input_tokens: 1_000_000,
+            output_tokens: 500_000,
+            cached_tokens: 0,
+            reasoning_tokens: 0,
+            duration_ms: Some(1000),
+            ttft_ms: Some(100),
+            ttfa_ms: None,
+            decode_x10: Some(500),
+            finish: "stop".to_string(),
+            trace_id: "t-price-1".to_string(),
+            session_key: String::new(),
+            raw_ts: String::new(),
+        };
+        store.insert_record(&rec).unwrap();
+
+        let before = store.pricing_overview(&[]);
+        assert_eq!(before.models.len(), 1);
+        assert_eq!(before.models[0].match_source, PriceMatchSource::Unmapped);
+        assert!(!before.cost.mappings.contains_key("custom-finetune-v1"));
+
+        let v0 = store.version();
+        store
+            .upsert_price_override(
+                "custom-finetune-v1",
+                "",
+                ModelPrice {
+                    reference: "custom".to_string(),
+                    input_per_1m: 0.40,
+                    cached: 0.10,
+                    cached_fallback: false,
+                    out: 1.20,
+                },
+            )
+            .unwrap();
+        assert!(store.version() > v0);
+
+        let after = store.pricing_overview(&[]);
+        assert_eq!(after.models[0].match_source, PriceMatchSource::Override);
+        assert!(after.models[0].has_override);
+        let mapped = after.cost.mappings.get("custom-finetune-v1").unwrap();
+        assert!((mapped.input_per_1m - 0.40).abs() < 1e-9);
+        assert!((mapped.out - 1.20).abs() < 1e-9);
+        drop(store);
+
+        // Reopen from disk and confirm override persisted and cost computes cleanly
+        let reopened = UsageStore::open(&cfg, false).unwrap();
+        let reloaded = reopened.pricing_overview(&[]);
+        assert_eq!(reloaded.models[0].match_source, PriceMatchSource::Override);
+        let cost = reopened
+            .est_cloud_cost("custom-finetune-v1", 1_000_000, 0, 500_000)
+            .unwrap();
+        assert!((cost - 1.0).abs() < 1e-6);
+
+        // Delete override returns model to unmapped
+        assert!(reopened
+            .delete_price_override("custom-finetune-v1")
+            .unwrap());
+        let reset = reopened.pricing_overview(&[]);
+        assert_eq!(reset.models[0].match_source, PriceMatchSource::Unmapped);
     }
 }

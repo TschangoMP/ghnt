@@ -191,7 +191,19 @@
           <span class="kv-v num">{fmtLat(rec.estTtfaS)}</span>
         </div>
         <div class="kv-item" title={`Estimated cloud API equivalent — ${cloudPriceTooltip(rec.model, store.meta.cost)}`}>
-          <span class="kv-k">Est. cloud cost</span>
+          <span class="kv-k">
+            <span>Est. cloud cost</span>
+            {#if store.meta.live && cloudCost == null}
+              <button
+                type="button"
+                class="btn btn-sm btn-ghost"
+                style="height:20px;padding:0 6px;font-size:11px;"
+                onclick={() => store.openPricing(rec.model)}
+              >
+                Map price
+              </button>
+            {/if}
+          </span>
           <span class="kv-v num">{cloudCost != null ? fmtCompactMoney(cloudCost, store.meta.cost) : 'Unmapped'}</span>
         </div>
       </div>

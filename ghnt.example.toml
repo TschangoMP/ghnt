@@ -114,9 +114,9 @@ host_proc = true
 [bench]
 # Allow triggering synthetic benchmarks from the web UI (default: true on loopback binds)
 allow_http_trigger = true
-# Keep benchmark triggering disabled on non-loopback LAN binds unless explicitly opted in
+# Keep benchmark and pricing mutations disabled on non-loopback LAN binds unless explicitly opted in
 allow_lan_bench = false
-# Set true to disable all benchmark mutations (run/cancel/delete) over HTTP
+# Set true to disable all benchmark and pricing mutations (run/cancel/delete/sync/map) over HTTP
 read_only = false
 # Hard safety cap on a single benchmark run (seconds)
 max_run_duration_s = 900
@@ -162,3 +162,27 @@ allow_lan = false
 # kind = "basalt"
 # name = "strata"
 # url = "http://127.0.0.1:8081"
+
+# Additional supported runtime adapters (koboldcpp :5001 and tabbyapi :5000 are also auto-discovered):
+# [[runtimes]]
+# kind = "ik_llama"
+# name = "ik_llama.cpp"
+# url = "http://127.0.0.1:8082"
+
+# [[runtimes]]
+# kind = "koboldcpp"
+# name = "koboldcpp"
+# url = "http://127.0.0.1:5001"
+
+# [[runtimes]]
+# kind = "tabbyapi"
+# name = "tabbyapi"
+# url = "http://127.0.0.1:5000"
+# api_key_env = ""
+
+# ktransformers shares port 8000 /v1/models with vLLM, so configure it explicitly:
+# [[runtimes]]
+# kind = "ktransformers"
+# name = "ktransformers"
+# url = "http://127.0.0.1:8000"
+# api_key_env = ""

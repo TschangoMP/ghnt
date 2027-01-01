@@ -81,13 +81,13 @@ GHNT ships 8 web views, a `ratatui` terminal UI (`ghnt top`), a fast statusline 
 
 | View | What it shows |
 | :--- | :--- |
-| Overview | Multi-GPU VRAM, temperature, and power gauges, active models and inference engines, live KV occupancy, rolling 5-minute burn, KPI sparklines, stacked usage charts, and a models-by-harness matrix. |
+| Overview | Multi-GPU VRAM, temperature, and power gauges, active models and inference engines, live KV occupancy, rolling 5-minute burn, KPI sparklines, stacked usage charts, `Hide noise` toggle, and a models-by-harness matrix. |
 | Trends | Stacked model and harness volume over time with period-over-period movers and sparklines. |
 | Explore | Pivot builder (`metric by dimension [then subgroup]`) with interval rollups, top-N tailing, and CSV export. |
 | Logs and Sessions | Searchable request log, volume histogram, multi-turn Sessions view showing per-turn prompt growth and KV cache drops, and a Request Inspector showing Read, Thinking, and Answer phases. |
 | Cache | Prompt length vs. TTFT and decode scatter plot colored by cache hit rate, context-depth band table, and worst prefix-cache misses. |
 | Compare | Side-by-side view of up to 3 `(model, engine)` stacks across Read/Think/Answer bars, scorecards, and decode-vs-context curves. |
-| Benchmarks | Built-in `quick`, `standard`, `context-sweep`, and `agent-cache` suites, Best-Of leaderboards, multi-run curve overlays, `ghnt_bench_v1` and `llama-bench` JSON import, and 1-click Reddit Markdown or `1200x630` PNG cards. |
+| Benchmarks | Built-in `quick`, `standard`, `context-sweep`, `agent-cache`, and `concurrency` (`c=1/2/4/8`) suites, `log2` context scaling, Best-Of leaderboards, multi-run curve overlays, `ghnt_bench_v1` and `llama-bench` JSON import, and 1-click Reddit/comparison Markdown or `1200x630` PNG cards. |
 | Reliability | HTTP errors and silent HTTP-200 failures (`finish=length`, disconnects, zero-output turns), plus browser-local thermal, cache, budget, and truncation alerts. |
 
 <div align="center">
@@ -120,7 +120,7 @@ GHNT ships 8 web views, a `ratatui` terminal UI (`ghnt top`), a fast statusline 
 
 ## Benchmarks
 
-Run reproducible local LLM benchmarks from the web UI or CLI, track hardware, quantization, and KV-cache history, rank setups on the Best-Of leaderboard, compare against imported JSON or `llama-bench -o json` runs, and export Reddit/GitHub Markdown or `1200x630` PNG scorecards:
+Run reproducible local LLM benchmarks from the web UI or CLI, track hardware operating envelope (power cap, SM clock, PCIe), compute backend/driver, offload and VRAM breakdown, quantization, asymmetric KV cache (`type_k`/`type_v`), and model footprint (`params`/`bpw`), rank setups on the Best-Of leaderboard, compare against imported JSON or `llama-bench -o json` runs, and export single-run or multi-run comparison Markdown and `1200x630` PNG scorecards:
 
 ```bash
 # Run a benchmark against a discovered or explicit local engine
@@ -128,9 +128,11 @@ ghnt bench run --suite quick --target ollama --markdown
 ghnt bench run --suite standard --target http://127.0.0.1:8081 --quant MXFP4 --kv-quant fp8
 ghnt bench run --suite context-sweep --max-depth 65536 --no-think
 ghnt bench run --suite agent-cache
+ghnt bench run --suite concurrency --n-batch 2048 --n-ubatch 512
 
-# Rank local and imported runs on the Best-Of leaderboard
+# Rank local and imported runs, or export a multi-run Markdown comparison table
 ghnt bench best --suite standard --metric tg_tps --include-imported
+ghnt bench compare <run_id_1> <run_id_2>
 ghnt bench import community-run.json            # accepts ghnt_bench_v1 JSON or llama-bench -o json
 
 # Promote a real timed coding-agent session or run a CLI-only isolated harness benchmark
@@ -138,7 +140,7 @@ ghnt bench capture <session_key>
 ghnt bench harness --cmd vibe --upstream http://127.0.0.1:8081 --dry-run
 ```
 
-Exported runs record how timing was collected (`engine native timing`, `proxy SSE timing`, `client SSE timing`, or `simulated demo run`) and strip local paths, hostnames, and private IPs before sharing.
+Optional run metadata flags (`--backend`, `--driver-version`, `--kv-quant-v`, `--split-mode`, `--tensor-parallel`, `--pipeline-parallel`, `--n-batch`, `--n-ubatch`) complement automatic hardware and runtime probing. Exported runs record how timing was collected (`engine native timing`, `proxy SSE timing`, `client SSE timing`, or `simulated demo run`) and strip local paths, hostnames, and private IPs before sharing.
 
 ## Architecture
 
@@ -152,7 +154,7 @@ Exported runs record how timing was collected (`engine native timing`, `proxy SS
 
 GHNT stores request metadata only. Prompt text, completions, message arrays, and OTLP log bodies are dropped at parse time and never written to SQLite, logs, or HTML exports.
 
-On startup, GHNT checks for running Ollama, llama.cpp, vLLM/SGLang, LM Studio, mlx_lm.server, and Basalt/Strata servers alongside NVIDIA NVML (`dlopen`), AMD `amdgpu` sysfs, and Apple Silicon probes. It ships bundled cloud reference rates with fuzzy quant and tag matching, and you can refresh local pricing catalogs with `ghnt prices sync` (from MIT-licensed `models.dev` or `litellm`).
+On startup, GHNT checks for running Ollama, llama.cpp, vLLM/SGLang, LM Studio, mlx_lm.server, Basalt/Strata, KoboldCpp, and TabbyAPI (ExLlamaV2/V3) servers (with explicit config support for `ik_llama.cpp`, `ktransformers`, and bearer-authenticated `llama-server` routers) alongside NVIDIA NVML (`dlopen`), AMD `amdgpu` sysfs, and Apple Silicon probes. It ships bundled cloud reference rates with fuzzy quant and tag matching, and you can refresh catalogs or map custom model overrides from the CLI (`ghnt prices sync`) or interactively in the web UI (**Prices** modal, backed by SQLite).
 
 ## Connecting your stack
 

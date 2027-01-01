@@ -6,7 +6,7 @@ GHNT is a single-binary observability and benchmarking dashboard for local and h
 
 1. Single Rust binary with bundled SQLite WAL and low memory overhead (<20 MiB RAM), distributed via Homebrew, `curl | sh`, `cargo binstall`, and Python binary wheels (`uvx ghnt` / `pip install ghnt` via `maturin`).
 2. Metadata only: GHNT never logs, stores, or displays prompt or completion text, and opens log files strictly read-only.
-3. Works out of the box: auto-discovers running local engines (Ollama, llama.cpp, vLLM/SGLang, LM Studio, Basalt/Strata), scans native coding-agent logs without requiring a proxy, and bundles offline cloud reference rates.
+3. Works out of the box: auto-discovers running local engines (Ollama, llama.cpp, vLLM/SGLang, LM Studio, Basalt/Strata, KoboldCpp, TabbyAPI), scans native coding-agent logs without requiring a proxy, and bundles offline cloud reference rates.
 4. Dual delivery: one embedded web build serves both the live SSE dashboard (cached and gzipped over SSH/LAN/WSL2) and self-contained offline HTML reports (`ghnt export --out report.html`, opening over `file://`).
 5. Explicit provenance: records measured TTFT, TTFA (first non-reasoning answer token), multi-GPU NVML wattage, and token counts directly, and marks every metric as measured or modeled.
 
@@ -29,9 +29,9 @@ Ingest Sources                             Live Probes (async parallel)
      SQLite WAL (rusqlite bundled)                Lock-Free Live Bus
   ├─ 1 writer actor + O(1) counters        ├─ tokio::sync::watch (runtime coalescing)
   ├─ Concurrent RO WAL reader pool         └─ tokio::sync::broadcast (monotonic delta
-  ├─ PRAGMA user_version = 3 migrations       + Lagged -> event: reset)
+  ├─ PRAGMA user_version = 4 migrations       + Lagged -> event: reset)
   ├─ requests + cursors + rollups_hour
-  └─ hw_samples + bench_runs + bench_points
+  └─ hw_samples + bench_runs + bench_points + model_price_overrides
                     │                                         │
                     └──────────────────┬──────────────────────┘
                                        ▼
@@ -78,6 +78,13 @@ Ingest Sources                             Live Probes (async parallel)
 - [x] Multi-upstream proxy routing (`[[proxy.routes]]` / `--proxy-route`, model wildcards, path prefixes, `/r/<route>/...`, `X-GHNT-Upstream`, `strip_prefix`, per-route API key headers, parallel aggregated `GET /v1/models`).
 - [x] LAN hardening (Bearer token and HTTP Basic Auth with constant-time SHA-256, optional `--public-health`) and rootless user service installer (`ghnt service install|uninstall|status|print` for Linux `systemd --user` and macOS `launchd`).
 - [x] Multi-channel release pipeline (`dist-workspace.toml`, `.github/workflows/release.yml`, glibc 2.28 Linux binaries via `cargo-zigbuild`, macOS arm64/x64, Windows x64, `scripts/install.sh`, `scripts/render-homebrew-formula.sh`, `cargo binstall`, glibc `Dockerfile`, and `maturin` wheel config).
+
+## Phase 4: v0.4 benchmark depth, engine breadth, and interactive pricing (complete)
+
+- [x] Structured benchmark metadata & operating envelope: auto-probed compute backend/driver, multi-GPU summed `vram_parts` & offload stats, summed `power_limit_w`, SM clock, PCIe throughput, asymmetric KV (`type_k`/`type_v`), batch/parallelism overrides, model footprint & derived `bpw`, and post-warmup metadata backfill.
+- [x] Multi-stream `concurrency` suite (`c=1/2/4/8`) with wall-clock aggregate throughput, `log2` context scaling, redesigned `1200x630` stat card, and Rust/JS parity multi-run comparison Markdown (`BenchComparePanel` + `ghnt bench compare`).
+- [x] Additional engine adapters (`koboldcpp`, `tabbyapi` / ExLlamaV2/V3, `ktransformers`, `ik_llama.cpp`) and authenticated `llama-server` probing (`api_key_env` / `api_key_file`).
+- [x] Interactive web UI reference pricing (**Prices** modal, `/api/prices/*` endpoints, SQLite `model_price_overrides` with live catalog alias refresh) and `Hide noise` dashboard filter.
 
 ## Out of scope
 
